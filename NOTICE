@@ -1,0 +1,24 @@
+Capisco modules
+Copyright 2026 The Capisco Authors
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+Disclaimer
+----------
+
+This software is provided "AS IS", without warranties or conditions of any kind, and is used at your own risk.
+To the extent permitted by applicable law, the authors and contributors are not liable for any damages arising
+from its use. See sections 7 and 8 of the Apache License, Version 2.0.
+
+Third-party code
+----------------
+
+Dependencies resolved from Maven Central keep their own licences, as declared in their package metadata; they are
+not part of this repository. The module jars contain only code of this repository.
+
+Trademarks
+----------
+
+Names of the systems a module connects to (for example Prometheus) are trademarks of their respective owners. They
+are used only to identify the system the module connects to and do not imply endorsement. The Apache License does
+not grant permission to use the Capisco or Octryx names or logos (section 6).
