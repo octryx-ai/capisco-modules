@@ -11,7 +11,7 @@ on its class path and registers what it contributes.
 | --- | --- | --- |
 | `prometheus/` | `capisco-connector-prometheus-<version>.jar` | Connector type `prometheus`: PromQL stores (Prometheus and compatible) as a read-only data source with the operations `instant`, `table` and `range`, tenant-filtered on every call |
 
-## Status: v0.0.1
+## Status: v0.0.2
 
 Early and changing, like the core: expect breaking changes of the module API until it is published.
 
