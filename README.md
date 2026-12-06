@@ -11,13 +11,13 @@ on its class path and registers what it contributes.
 | --- | --- | --- |
 | `prometheus/` | `capisco-connector-prometheus-<version>.jar` | Connector type `prometheus`: PromQL stores (Prometheus and compatible) as a read-only data source with the operations `instant`, `table` and `range`, tenant-filtered on every call |
 
-## Status: v0.0.2
+## Status: v0.0.3 (builds against Capisco v0.0.4, Java 25)
 
 Early and changing, like the core: expect breaking changes of the module API until it is published.
 
 ## Build
 
-You need Java 21. For now the module API comes from a checkout of the Capisco core **next to this repository**
+You need Java 25. For now the module API comes from a checkout of the Capisco core **next to this repository**
 (`../capisco`), through a Gradle composite build:
 
 ```bash
