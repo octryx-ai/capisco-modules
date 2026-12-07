@@ -10,6 +10,7 @@ on its class path and registers what it contributes.
 | Module | Jar | What it adds |
 | --- | --- | --- |
 | `prometheus/` | `capisco-connector-prometheus-<version>.jar` | Connector type `prometheus`: PromQL stores (Prometheus and compatible) as a read-only data source with the operations `instant`, `table` and `range`, tenant-filtered on every call |
+| `mail/` | `capisco-mail-<version>.jar` | Mail: IMAP mailboxes (TLS, password or OAuth 2.0 for Microsoft 365 and Google), threading into conversations with a review queue, SMTP profiles, identities and signatures, the trigger "Mail received" and the node "Send mail". See [mail/README.md](mail/README.md) |
 
 ## Status: v0.0.3 (builds against Capisco v0.0.4, Java 25)
 
@@ -31,8 +32,9 @@ CI checks out the core at the ref in the repository variable `CAPISCO_CORE_REF` 
 `main`), so a module release can be pinned to the core release it was built against.
 
 `./gradlew build` compiles every module, runs its unit tests and the **integration check**
-(`integration/`): the module jars on the class path of the real core, discovered by the core's own connector
-discovery and read through the core's connector registry.
+(`integration/`): the module jars on the class path of the real core, discovered by the core's own discovery. The
+connector check reads through the core's connector registry; the mail check runs the core's conversation, outbox,
+inbound and record services on an in-memory database against a local GreenMail server.
 
 Where the module API comes from:
 
