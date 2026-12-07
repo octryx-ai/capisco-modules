@@ -95,6 +95,12 @@ public class MailCoreConfig {
 
     @Bean RecordedTriggers triggers() { return new RecordedTriggers(); }
 
+    /** Record fields for {@code {{record.<field>}}}: the ticket T-9 of any workspace has the priority High. */
+    @Bean ai.octryx.capisco.conversation.snippet.RecordValues recordValues() {
+        return (workspaceId, type, key) -> "ticket".equals(type) && "T-9".equals(key)
+                ? java.util.Map.of("priority", "High", "due_at", "2026-12-09") : java.util.Map.of();
+    }
+
     @Bean MessageChannels messageChannels(org.springframework.beans.factory.ObjectProvider<ai.octryx.capisco.moduleapi.messaging.MessagingHost> host) {
         return new MessageChannels(host);
     }

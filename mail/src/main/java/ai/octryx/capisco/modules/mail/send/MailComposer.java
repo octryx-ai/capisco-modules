@@ -102,6 +102,7 @@ public final class MailComposer {
         SignatureResolver.Resolved signature = signatures.resolve(identity, workspace, request.username(),
                 request.signature(), reference);
         Map<String, String> values = signatures.values(identity, request.username(), reference);
+        recordFields(workspace, reference).forEach((k, v) -> values.put("record." + k, v));
         String message = Placeholders.render(request.text(), values).text();
         boolean rich = richFormat(request.format());
         MailLayout layout = rich ? layouts.resolve(identity, request.layout()) : null;
@@ -156,6 +157,15 @@ public final class MailComposer {
 
     private static String textOnly(String message, String signature) {
         return signature.isBlank() ? message : message.stripTrailing() + "\n\n-- \n" + signature;
+    }
+
+    /** The fields of the conversation's record as the sender may read them; empty on a host without them. */
+    private Map<String, String> recordFields(long workspace, String reference) {
+        try {
+            return host.conversations().recordFields(workspace, reference);
+        } catch (RuntimeException unavailable) {
+            return Map.of();
+        }
     }
 
     /** The chosen parent, or the latest received public message. */

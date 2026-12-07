@@ -105,6 +105,9 @@ that must all hold and an action:
 | Field and Contains | `subject`, `body`, `sender`, `sender-name` or `header:Name` containing one of the texts (separated by `|`) |
 | Mail classes | `personal`, `auto_reply`, `automatic`, `bulk`, `list`; empty means personal mail only |
 
+Routing sees only the mail itself: it decides for new mail, before any record exists. Decisions that depend on a
+record's fields (priority, team, due date) belong in the workflow the received mail starts.
+
 Actions: start a conversation in the target mailbox (empty: the receiving one), send to review, or ignore. A target
 must exist and belong to the receiving mailbox's tenant, otherwise the mail goes to review. Each save raises the
 rule's version, which the history names. **Try rules** takes a sample sender, address, subject and class and shows,
@@ -128,6 +131,9 @@ The sender is never told either way.
   (profile page). Order: personal unless locked, then a team rule of a group of the sender, then the workspace
   default. Placeholders `{{user.name}}`, `{{user.email}}`, `{{user.username}}`, `{{identity.name}}`,
   `{{identity.from}}`, `{{conversation.reference}}`, `{{date}}`; Preview lists those without a value.
+- **Record fields**: when the conversation is about a record (an ontology object such as a ticket), mail texts,
+  signatures and layouts may use its fields as `{{record.<field>}}`, e.g. `{{record.priority}}`. They are read as the
+  sender may read them (core 0.0.5 or later); a field the sender may not read stays empty.
 
 The node `mail.send` checks that the identity belongs to the workflow's workspace and the conversation to the
 identity's workspace, picks the parent (the chosen entry or the latest received one), and writes the sent entry
