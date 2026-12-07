@@ -44,13 +44,19 @@ Below `app.messaging.mail.` (environment variables `APP_MESSAGING_MAIL_...`):
 | `automatic-per-recipient-hour` | 3 | most automatic mails per identity and recipient within an hour |
 | `oauth.redirect-uri` | the screen's own address | the return address registered with OAuth providers |
 | `diagnostics-days` | 30 | how long diagnostics are kept |
+| `loop.sender-per-hour` | 20 | personal mails per sender and mailbox within an hour that may start workflows |
+| `loop.cooldown-minutes` | 60 | how long workflows (or automatic mail to an address) pause after a limit tripped |
+| `loop.identity-per-hour` | 100 | most automatic mails one identity sends within an hour |
+| `max-hops` | 30 | relays (`Received` lines) a mail may have passed before it is held as a possible loop |
+| `quarantine.extensions` | programs, scripts, macro documents, disk images | file types that are held, comma separated |
 
 ## Accounts (inbound)
 
 An account of adapter `imap` reads one folder. Fields: server, port, encryption (`tls`, `starttls`, `none`), user
 name, login (`password` or `oauth`), password (variable reference), OAuth connection, folder, seconds between polls,
-after intake (`keep`, `seen`, `move` with a target folder), whether unknown mail starts conversations, and the
-domains that may answer without being participants. The host holds a lease per account (so per mailbox folder),
+after intake (`keep`, `seen`, `move` with a target folder), whether unknown mail starts conversations, the
+domains that may answer without being participants, the default target mailbox for new conversations, and the
+trusted authentication server (the host name your own mail server writes into `Authentication-Results`). The host holds a lease per account (so per mailbox folder),
 polls at the account's interval and backs off after failures. **Test** connects and lists the folders.
 
 Intake, per poll:
@@ -61,18 +67,56 @@ Intake, per poll:
    is recognised by its content hash and not added again.
 3. Each delivery is parsed under limits; HTML is reduced to basic formatting without images or other external
    content; files go to the core's attachment store as files of the entry.
-4. Classification first: delivery reports (RFC 3464), automatic mail (`Auto-Submitted` other than `no`,
-   `X-Autoreply`, `Precedence: auto_reply`, empty return path, mailer daemons) and bulk mail (`Precedence: bulk`,
-   `List-Id`). Our own sent mail coming back is ignored.
-5. Threading, in this order: a signed reply token in one of our Message-IDs, In-Reply-To, References from right to
-   left, and the bracketed conversation reference in the subject last. Only conversations of the account's tenant
-   and workspace count; the sender must be a participant or from a delegated domain. Conflicting header matches, a
-   non-participant, a reply token of another mailbox, an unmatched report, a reused Message-ID with other content
-   and unreadable mail go to the review queue. Automatic mail without a match is ignored; personal mail without a
-   match starts a conversation if the account allows it.
-6. The mail is appended (or starts a conversation) through the core; then `mail.received` fires for personal mail,
-   with the delivery as idempotency key. Automatic and bulk mail never fire it, so they neither reopen nor answer.
-7. With `seen` or `move`, the mail is marked or moved only after it is stored.
+4. Mail that cannot be read (no structure, no sender) or is too large is **held in quarantine**; mail too large to
+   fetch stays on the server and is listed there too.
+5. Classification: delivery reports (RFC 3464), read receipts and automatic answers (`Auto-Submitted` other than
+   `no`, `X-Autoreply`, `Precedence: auto_reply`), mail from a mailer daemon or with an empty return path, mailing
+   lists (`List-Id`, `List-Post`, `Precedence: list`) and bulk mail (`Precedence: bulk`, `List-Unsubscribe`). The
+   signal that decided is kept with the delivery. Our own sent mail coming back is ignored, and the same message
+   received by two mailboxes of one tenant (or fetched again after a UIDVALIDITY change) is placed once.
+6. A delivery report updates each named recipient of the sent message (action, status, diagnostic) and is noted as
+   an internal event of its conversation; a report for an unknown message or recipient goes to review.
+7. **Danger check**: a mail that passed more than `max-hops` relays, failed DMARC (or SPF without a passing DKIM)
+   according to the trusted authentication server, or carries a held file type, a program judged by its first bytes
+   or a file name that hides its type, is held in quarantine. Results of any other server are ignored.
+8. **Threading**, in this order: a signed reply token in one of our Message-IDs, In-Reply-To, References from right
+   to left, and the bracketed conversation reference in the subject last. It searches the mailbox and every mailbox
+   its routing rules or default target place into; the sender must be a participant or from a delegated domain.
+   Conflicting header matches, a non-participant, a reply token of another mailbox and a reused Message-ID with
+   other content go to review.
+9. **Routing** decides for mail that answers nothing: the first rule by priority that applies (see below), else the
+   default target; automatic mail without a rule is ignored, and a mailbox that starts no conversations sends it to
+   review. A rule's decision and what simulated rules would have done are noted in the conversation's history.
+10. The mail is appended (or starts a conversation) through the core; then `mail.received` fires for personal mail,
+    with the delivery as idempotency key, unless the sender exceeded `loop.sender-per-hour`: the mail is still
+    placed, workflows pause for the cool-down and the history says so. Automatic, list and bulk mail never fire it.
+11. With `seen` or `move`, the mail is marked or moved only after it is stored.
+
+## Routing rules
+
+Messaging → Mail → **Routing**. A rule has a priority (lower runs first), a mode (apply, simulate, off), conditions
+that must all hold and an action:
+
+| Condition | Matches |
+|---|---|
+| Received by mailbox | mailbox ids; empty means every mailbox |
+| Sent to | addresses the mail reached us at (`Delivered-To`, `X-Original-To`, To, Cc): full address, domain or `*` pattern |
+| From | sender address, domain or `*` pattern |
+| Field and Contains | `subject`, `body`, `sender`, `sender-name` or `header:Name` containing one of the texts (separated by `|`) |
+| Mail classes | `personal`, `auto_reply`, `automatic`, `bulk`, `list`; empty means personal mail only |
+
+Actions: start a conversation in the target mailbox (empty: the receiving one), send to review, or ignore. A target
+must exist and belong to the receiving mailbox's tenant, otherwise the mail goes to review. Each save raises the
+rule's version, which the history names. **Try rules** takes a sample sender, address, subject and class and shows,
+rule by rule, why it applies or not, without placing anything.
+
+## Quarantine
+
+Messaging → Mail → **Quarantine** lists held mail with mailbox, sender, subject, reason and size. **Release** offers
+the modes the reason allows: suspicious mail as it is or without its files; too large or unreadable mail as plain
+text (headers and the beginning of the raw text, no files; mail never fetched is fetched again, up to four times
+`max-message-bytes`). A released mail runs through intake again without the danger check. **Discard** drops it.
+The sender is never told either way.
 
 ## Sending
 
@@ -104,7 +148,9 @@ OAuth connections (provider `microsoft`, `google` or `custom`) hold the client i
 reference, the tenant (Microsoft), the mailbox, and for `custom` the authorisation, token and revocation URLs and
 scopes. **Connect** starts the authorisation code flow with PKCE and a single-use state bound to the administrator;
 the provider returns to `/system/messaging/return/mail.oauth-connections`. Tokens are sealed; an access token is
-renewed a minute before it expires; a refused renewal marks the connection as needing consent. **Disconnect**
+renewed a minute before it expires. Only a refused grant (`invalid_grant`, `invalid_client`, `unauthorized_client`
+or a plain 400/401) marks the connection as needing consent; an unreachable or failing provider keeps it connected,
+and the current token is used while it is still valid. **Disconnect**
 revokes where the provider offers it and forgets the tokens. Every call to the provider goes through the egress
 policy.
 
@@ -114,7 +160,8 @@ policy.
   fallback to unchecked sockets switched off. TLS checks the certificate chain and the host name; plain connections
   need the host in `plain-hosts`.
 - Header values written by the module carry no line breaks; HTML from mail is cleaned again by the core.
-- Diagnostics hold no bodies, tokens or passwords; raw mail is kept only until it is placed or decided in review.
+- Diagnostics hold no bodies, tokens or passwords; raw mail is kept only until it is placed or decided in review
+  or quarantine.
 
 ## Demo with GreenMail
 
@@ -122,8 +169,10 @@ policy.
 
 ## Tests
 
-`./gradlew :mail:test` runs the module's unit tests (parsing and limits, classification, threading, reply tokens,
-signatures, the OAuth flow against a mock authorisation server, IMAP over TLS with certificate and host name checks
+`./gradlew :mail:test` runs the module's unit tests (parsing and limits, broken MIME, folded headers and charsets,
+classification, threading, reply tokens, routing between mailboxes, quarantine and its release modes, flood and
+loop limits, bit-identical replays, signatures, the OAuth flow and provider outages against a mock authorisation
+server, IMAP over TLS with certificate and host name checks
 and XOAUTH2 against GreenMail). The integration project runs the round trip against the real core services and
 GreenMail: mail in, conversation with file, answer with signature and headers, the customer's answer threading back,
 the subject reference switch, absence notices, delivery reports, restarts without duplicates and a UIDVALIDITY

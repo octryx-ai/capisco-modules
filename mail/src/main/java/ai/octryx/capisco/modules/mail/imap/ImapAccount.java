@@ -37,7 +37,11 @@ public record ImapAccount(ServerAddress server, String folder, Duration pollInte
                 new SettingField("allowNew", "mail.imap.allowNew", SettingField.Type.BOOLEAN, false, List.of(), "true",
                         "mail.imap.allowNew.help"),
                 field("delegatedDomains", "mail.imap.delegatedDomains", SettingField.Type.TEXT, null,
-                        "mail.imap.delegatedDomains.help"));
+                        "mail.imap.delegatedDomains.help"),
+                field("defaultTarget", "mail.imap.defaultTarget", SettingField.Type.NUMBER, null,
+                        "mail.imap.defaultTarget.help"),
+                field("trustedAuthServer", "mail.imap.trustedAuthServer", SettingField.Type.TEXT, null,
+                        "mail.imap.trustedAuthServer.help"));
     }
 
     public static ImapAccount of(AdapterAccount account) {
@@ -51,13 +55,23 @@ public record ImapAccount(ServerAddress server, String folder, Duration pollInte
                 .map(String::strip).filter(s -> !s.isEmpty()).map(s -> s.toLowerCase(Locale.ROOT)).toList();
         boolean allowNew = !"false".equalsIgnoreCase(account.setting("allowNew").orElse("true"));
         Mailbox mailbox = new Mailbox(account.id(), account.tenantId(), account.workspaceId(),
-                new MailboxPolicy(account.id(), allowNew, delegated));
+                new MailboxPolicy(account.id(), allowNew, delegated, target(account.setting("defaultTarget").orElse(null)),
+                        account.setting("trustedAuthServer").orElse(null)));
         return new ImapAccount(server, account.setting("folder").orElse("INBOX"), Duration.ofSeconds(seconds),
                 account.setting("afterIntake").orElse("keep"), account.setting("moveTo").orElse(null), mailbox);
     }
 
     private static SettingField field(String name, String label, SettingField.Type type, String fallback, String help) {
         return new SettingField(name, label, type, false, List.of(), fallback, help);
+    }
+
+    private static Long target(String value) {
+        if (value == null || value.isBlank()) return null;
+        try {
+            return Long.parseLong(value.strip());
+        } catch (NumberFormatException e) {
+            return null;
+        }
     }
 
     private static int number(String value, int fallback) {

@@ -8,8 +8,8 @@ import java.util.Map;
 import java.util.Optional;
 
 /**
- * What the module knows about message ids: received ones per account (content hash, conversation, own references)
- * and sent ones (conversation, recipients, delivery reports). Ids are kept exactly as received.
+ * What the module knows about message ids: received ones per tenant across all its mailboxes (fingerprint,
+ * conversation, own references) and sent ones (conversation, recipients, delivery reports). Ids are kept exactly.
  */
 public final class MessageIndex {
 
@@ -19,12 +19,14 @@ public final class MessageIndex {
         this.records = records;
     }
 
-    public Optional<StoredRecord> received(long accountId, String messageId) {
-        return records.find(MailCollections.MESSAGES, receivedKey(accountId, messageId));
+    /** A message id received before by any mailbox of the tenant; also finds entries kept per mailbox earlier. */
+    public Optional<StoredRecord> received(Long tenantId, long accountId, String messageId) {
+        Optional<StoredRecord> found = records.find(MailCollections.MESSAGES, tenantKey(tenantId, messageId));
+        return found.isPresent() ? found : records.find(MailCollections.MESSAGES, receivedKey(accountId, messageId));
     }
 
-    public void putReceived(long accountId, Long tenantId, String messageId, Map<String, Object> data) {
-        records.put(MailCollections.MESSAGES, receivedKey(accountId, messageId), tenantId, "RECEIVED", data);
+    public void putReceived(Long tenantId, String messageId, Map<String, Object> data) {
+        records.put(MailCollections.MESSAGES, tenantKey(tenantId, messageId), tenantId, "RECEIVED", data);
     }
 
     /** The references a received message carried, oldest first; empty when unknown. */
@@ -45,6 +47,10 @@ public final class MessageIndex {
 
     public void putSent(String messageId, Long tenantId, String state, Map<String, Object> data) {
         records.put(MailCollections.SENT, key(messageId), tenantId, state, data);
+    }
+
+    static String tenantKey(Long tenantId, String messageId) {
+        return "t" + (tenantId == null ? "-" : tenantId) + "|" + key(messageId);
     }
 
     static String receivedKey(long accountId, String messageId) {

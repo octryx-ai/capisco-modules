@@ -31,6 +31,7 @@ class OAuthFlowTest {
     final List<Map<String, String>> tokenCalls = new CopyOnWriteArrayList<>();
     final List<Map<String, String>> revokeCalls = new CopyOnWriteArrayList<>();
     int issued;
+    volatile boolean outage;
 
     final TestHost host = new TestHost();
     final ConfigRecords connections = new ConfigRecords(host.records, MailCollections.OAUTH, "oauth");
@@ -52,6 +53,9 @@ class OAuthFlowTest {
                         + "\"token_type\":\"Bearer\",\"scope\":[\"mail\"]}";
             } else if ("refresh_token".equals(form.get("grant_type")) && "refresh-1".equals(form.get("refresh_token"))) {
                 body = "{\"access_token\":\"access-" + (++issued) + "\",\"expires_in\":3600}";
+            } else if (outage) {
+                status = 503;
+                body = "{\"error\":\"temporarily_unavailable\"}";
             } else {
                 status = 400;
                 body = "{\"error\":\"invalid_grant\"}";
@@ -138,6 +142,24 @@ class OAuthFlowTest {
         assertTrue(flow.disconnect(id));
         assertEquals("refresh-1", revokeCalls.getLast().get("token"));
         assertThrows(IllegalStateException.class, () -> tokens.accessToken(id));
+    }
+
+    @Test
+    @DisplayName("A provider outage keeps the connection and the valid token; only a refused grant asks for consent")
+    void outageIsNotRevocation() {
+        String id = connection();
+        Map<String, String> query = form(URI.create(flow.start(admin, id)).getRawQuery());
+        flow.complete(admin, Map.of("state", query.get("state"), "code", "the-code"));
+        connections.saveState(id, Map.of("_status", OAuthTokens.CONNECTED, "_access", host.secrets().seal("access-1"),
+                "_refresh", host.secrets().seal("other-refresh"), "_expiresAt", now.getEpochSecond() + 30));
+        outage = true;
+        assertEquals("access-1", tokens.accessToken(id), "the provider is down: the token still valid is used");
+        now = now.plusSeconds(60);
+        assertThrows(IllegalStateException.class, () -> tokens.accessToken(id));
+        assertEquals(OAuthTokens.CONNECTED, connections.require(id).text("_status"), "an outage is not a revocation");
+        outage = false;
+        assertThrows(IllegalStateException.class, () -> tokens.accessToken(id));
+        assertEquals(OAuthTokens.NEEDS_CONSENT, connections.require(id).text("_status"), "invalid_grant needs consent");
     }
 
     @Test

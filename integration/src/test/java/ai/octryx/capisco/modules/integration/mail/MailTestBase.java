@@ -19,6 +19,8 @@ import jakarta.mail.Message;
 import jakarta.mail.Session;
 import jakarta.mail.Transport;
 import jakarta.mail.internet.MimeMessage;
+import ai.octryx.capisco.modules.mail.store.MailCollections;
+import ai.octryx.capisco.moduleapi.messaging.ModuleRecords;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -58,6 +60,17 @@ abstract class MailTestBase {
         mail.setUser("customer@example.test", "customer", "c");
         triggers.fired.clear();
         triggers.hooks.clear();
+        forgetReceivedMail();
+    }
+
+    /** Every test reuses the same fixture mails in tenant 1, so the tenant-wide duplicate index starts empty. */
+    private void forgetReceivedMail() {
+        for (String collection : List.of(MailCollections.MESSAGES, MailCollections.LOOP)) {
+            List<ModuleRecords.StoredRecord> left;
+            while (!(left = host.records().list(collection, null, 500)).isEmpty()) {
+                left.forEach(r -> host.records().delete(collection, r.key()));
+            }
+        }
     }
 
     /** Sends what the test queued while its server still runs, so the next test starts with an empty outbox. */

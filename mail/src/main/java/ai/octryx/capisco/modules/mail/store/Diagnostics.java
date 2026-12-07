@@ -19,7 +19,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 public final class Diagnostics {
 
     /** What a diagnostic line is about. */
-    public enum Kind { POLL, PARSE, THREAD, REPORT, SEND, OAUTH }
+    public enum Kind { POLL, PARSE, THREAD, ROUTE, REPORT, LOOP, QUARANTINE, SEND, OAUTH }
 
     private static final int MAX_DETAIL = 1000;
 

@@ -8,11 +8,12 @@ import java.util.regex.Pattern;
 
 /**
  * Message ids out of folded headers (RFC 5322 section 3.6.4): every {@code <id>} in order, exactly as written, without
- * comments or whitespace, duplicates dropped. Text between ids is ignored.
+ * comments or whitespace, duplicates dropped. Without any bracketed id, bare {@code local@domain} tokens count.
  */
 public final class MessageIds {
 
     private static final Pattern ID = Pattern.compile("<([^<>\\s\"()]{1,500}@[^<>\\s\"()]{1,500})>");
+    private static final Pattern BARE = Pattern.compile("[^<>\\s\"(),;]{1,500}@[^<>\\s\"(),;]{1,500}");
 
     private MessageIds() {
     }
@@ -23,6 +24,11 @@ public final class MessageIds {
         LinkedHashSet<String> out = new LinkedHashSet<>();
         Matcher m = ID.matcher(unfolded);
         while (m.find()) out.add("<" + m.group(1) + ">");
+        if (out.isEmpty()) {
+            for (String token : unfolded.split("[\\s,;]+")) {
+                if (BARE.matcher(token).matches()) out.add("<" + token + ">");
+            }
+        }
         return List.copyOf(out);
     }
 

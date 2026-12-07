@@ -54,7 +54,7 @@ final class ReviewSection implements AdminSection {
         return module.review().open().stream().map(item -> {
             var d = item.data();
             Map<String, Object> cells = new LinkedHashMap<>();
-            cells.put("at", Values.text(d, "at"));
+            cells.put("at", DisplayNames.time(Values.text(d, "at")));
             cells.put("from", Values.text(d, "from", ""));
             cells.put("subject", Values.text(d, "subject", ""));
             cells.put("reason", Values.text(d, "reason"));

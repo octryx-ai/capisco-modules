@@ -45,7 +45,8 @@ final class DiagnosticsSection implements AdminSection {
         return module.diagnostics().latest(200).stream().map(r -> {
             Map<String, Object> cells = new LinkedHashMap<>();
             for (String key : List.of("at", "kind", "account", "subject", "reference", "outcome", "detail")) {
-                cells.put(key, Values.text(r.data(), key, ""));
+                String value = Values.text(r.data(), key, "");
+                cells.put(key, "at".equals(key) ? DisplayNames.time(value) : value);
             }
             return new AdminRow(r.key(), cells, Map.of(), List.of());
         }).toList();

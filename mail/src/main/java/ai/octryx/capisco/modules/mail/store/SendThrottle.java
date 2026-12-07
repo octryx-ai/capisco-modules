@@ -5,28 +5,30 @@ import ai.octryx.capisco.moduleapi.messaging.ModuleRecords;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.ArrayList;
-import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
 /**
- * Loop protection for automatic mail (RFC 3834): at most a few automatic mails per sender identity and recipient per
- * hour, and none to an address whose last mail to us was itself automatic.
+ * Loop protection for automatic mail (RFC 3834): none to an address whose last mail to us was itself automatic, at
+ * most a few per identity and recipient per hour (exceeding it starts a cool-down for the recipient), and at most a
+ * set number per identity and hour overall.
  */
 public final class SendThrottle {
 
-    private static final Duration WINDOW = Duration.ofHours(1);
     private static final Duration AUTOMATIC_MEMORY = Duration.ofDays(1);
 
     private final ModuleRecords records;
     private final Clock clock;
     private final int perHour;
+    private final int identityPerHour;
+    private final LoopGuard guard;
 
-    public SendThrottle(ModuleRecords records, Clock clock, int perHour) {
+    public SendThrottle(ModuleRecords records, Clock clock, int perHour, int identityPerHour, LoopGuard guard) {
         this.records = records;
         this.clock = clock;
         this.perHour = perHour;
+        this.identityPerHour = identityPerHour;
+        this.guard = guard;
     }
 
     /** Why an automatic mail to this recipient must not go now; null when it may. */
@@ -37,17 +39,23 @@ public final class SendThrottle {
         if (automatic.isPresent() && Instant.parse(automatic.get().text("at")).isAfter(now.minus(AUTOMATIC_MEMORY))) {
             return "the last mail from this address was automatic";
         }
-        long recent = recentSends(identityId, address, now).size();
-        return recent >= perHour ? "more than " + perHour + " automatic mails within an hour" : null;
+        var cooling = guard.coolingUntil(recipientKey(address));
+        if (cooling.isPresent()) return "automatic mail to this address pauses until " + cooling.get();
+        if (guard.recent(pairKey(identityId, address)).size() >= perHour) {
+            Instant until = guard.startCooldown(recipientKey(address));
+            return "more than " + perHour + " automatic mails within an hour; paused until " + until;
+        }
+        if (guard.recent(identityKey(identityId)).size() >= identityPerHour) {
+            return "the identity sent " + identityPerHour + " automatic mails within an hour";
+        }
+        return null;
     }
 
     /** Counts an automatic mail to the recipient. */
     public void sent(String identityId, String recipient) {
-        Instant now = clock.instant();
         String address = recipient.toLowerCase(Locale.ROOT);
-        List<String> times = new ArrayList<>(recentSends(identityId, address, now));
-        times.add(now.toString());
-        records.put(MailCollections.THROTTLE, identityId + "|" + address, null, "COUNT", Map.of("times", times));
+        guard.remember(pairKey(identityId, address), perHour);
+        guard.remember(identityKey(identityId), identityPerHour);
     }
 
     /** Remembers that this address just sent an automatic mail, e.g. an absence notice. */
@@ -62,9 +70,15 @@ public final class SendThrottle {
         if (sender != null) records.delete(MailCollections.AUTOMATIC_SENDERS, sender.toLowerCase(Locale.ROOT));
     }
 
-    private List<String> recentSends(String identityId, String address, Instant now) {
-        return records.find(MailCollections.THROTTLE, identityId + "|" + address)
-                .map(r -> Values.strings(r.data(), "times")).orElse(List.of()).stream()
-                .filter(t -> Instant.parse(t).isAfter(now.minus(WINDOW))).toList();
+    private static String pairKey(String identityId, String address) {
+        return "out|" + identityId + "|" + address;
+    }
+
+    private static String identityKey(String identityId) {
+        return "out|" + identityId;
+    }
+
+    private static String recipientKey(String address) {
+        return "cool|" + address;
     }
 }

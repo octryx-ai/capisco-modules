@@ -16,6 +16,7 @@ public final class IntakeLog {
     public static final String RECEIVED = "RECEIVED";
     public static final String PROCESSING = "PROCESSING";
     public static final String DONE = "DONE";
+    public static final String REFETCH = "REFETCH";
 
     private final ModuleRecords records;
     private final Clock clock;
@@ -54,6 +55,36 @@ public final class IntakeLog {
         data.put("receivedAt", clock.instant().toString());
         return records.insert(MailCollections.intake(mailbox.accountId()),
                 key(mailbox.tenantId(), mailbox.accountId(), folder, uidValidity, uid), mailbox.tenantId(), DONE, data);
+    }
+
+    /** Puts a stored delivery back for processing, e.g. released from quarantine with a reading mode. */
+    public StoredRecord requeue(long accountId, StoredRecord record, String release) {
+        Map<String, Object> data = new LinkedHashMap<>(record.data());
+        data.remove("outcome");
+        data.put("release", release);
+        records.put(MailCollections.intake(accountId), record.key(), record.tenantId(), RECEIVED, data);
+        return find(accountId, record.key()).orElseThrow();
+    }
+
+    /** Asks the next poll to fetch a refused delivery again, e.g. after the size limit was raised. */
+    public void requestFetch(long accountId, StoredRecord record, String release) {
+        Map<String, Object> data = new LinkedHashMap<>(record.data());
+        data.put("release", release);
+        records.put(MailCollections.intake(accountId), record.key(), record.tenantId(), REFETCH, data);
+    }
+
+    public List<StoredRecord> fetchRequests(long accountId) {
+        return records.list(MailCollections.intake(accountId), REFETCH, 20);
+    }
+
+    /** Stores the content of a delivery fetched again. */
+    public void refetched(Mailbox mailbox, StoredRecord record, byte[] raw) {
+        Map<String, Object> data = new LinkedHashMap<>(record.data());
+        data.remove("outcome");
+        data.remove("detail");
+        data.put("size", raw.length);
+        data.put("raw", Base64.getEncoder().encodeToString(raw));
+        records.put(MailCollections.intake(mailbox.accountId()), record.key(), record.tenantId(), RECEIVED, data);
     }
 
     /** Deliveries not finished yet, including those interrupted by a restart; oldest first. */

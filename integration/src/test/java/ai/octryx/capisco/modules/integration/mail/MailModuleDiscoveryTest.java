@@ -20,7 +20,7 @@ class MailModuleDiscoveryTest extends MailTestBase {
         assertTrue(adapters.find("imap").isPresent());
         assertTrue(channels.find("mail").isPresent());
         assertEquals(List.of("mail.smtp-profiles", "mail.identities", "mail.signatures", "mail.layouts", "mail.oauth-connections",
-                "mail.review", "mail.diagnostics", "mail.personal-signature"), List.copyOf(sections.all().keySet()));
+                "mail.routing", "mail.review", "mail.quarantine", "mail.diagnostics", "mail.personal-signature"), List.copyOf(sections.all().keySet()));
         assertEquals(AdminSection.Audience.SELF, sections.all().get("mail.personal-signature").audience());
         List<String> ids = new ArrayList<>();
         for (WorkflowExtensionProvider p : ServiceLoader.load(WorkflowExtensionProvider.class)) {

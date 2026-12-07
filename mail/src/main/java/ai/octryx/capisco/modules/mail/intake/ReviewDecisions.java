@@ -10,7 +10,7 @@ import ai.octryx.capisco.modules.mail.parse.MimeReader;
 import ai.octryx.capisco.modules.mail.parse.ParsedMail;
 import ai.octryx.capisco.modules.mail.store.ReviewQueue;
 import ai.octryx.capisco.modules.mail.store.Values;
-import ai.octryx.capisco.modules.mail.thread.MailboxPolicy;
+import ai.octryx.capisco.modules.mail.route.MailRouter;
 
 import java.util.Map;
 import java.util.NoSuchElementException;
@@ -25,8 +25,13 @@ public final class ReviewDecisions {
     private final IntakeLog intake;
     private final MailPlacement placement;
     private final MimeReader reader;
+    private final Mailboxes mailboxes;
+    private final MailRouter router;
 
-    public ReviewDecisions(ReviewQueue review, IntakeLog intake, MailPlacement placement, MailSettings settings) {
+    public ReviewDecisions(ReviewQueue review, IntakeLog intake, MailPlacement placement, Mailboxes mailboxes,
+                           MailRouter router, MailSettings settings) {
+        this.mailboxes = mailboxes;
+        this.router = router;
         this.review = review;
         this.intake = intake;
         this.placement = placement;
@@ -46,13 +51,13 @@ public final class ReviewDecisions {
         } catch (MimeLimitException e) {
             throw new IllegalArgumentException("This message cannot be placed: " + e.getMessage());
         }
-        Mailbox mailbox = new Mailbox(account, item.tenantId(), Values.optionalLong(item.data(), "workspace"),
-                new MailboxPolicy(account, true, java.util.List.of()));
+        Mailbox mailbox = mailboxes.find(account).orElseThrow(() -> new NoSuchElementException("The mailbox is gone"));
+        long scope = reference == null ? mailbox.policy().fallbackTarget() : scopeOf(mailbox, reference);
         String messageId = Values.text(delivery.data(), "messageId",
                 mail.messageId() != null ? mail.messageId() : "<" + mail.sha256().substring(0, 32) + "@intake.invalid>");
-        AppendResult result = placement.append(mailbox, mail, messageId, reference, intakeKey);
+        AppendResult result = placement.append(mailbox, scope, mail, messageId, reference, intakeKey);
         MailClass kind = MailClassifier.classify(mail);
-        placement.fire(mailbox, mail, kind, messageId, result, intakeKey);
+        placement.fire(scope, mail, kind, messageId, result, intakeKey);
         intake.finish(account, delivery, "APPENDED", Map.of("reference", result.conversationReference(),
                 "decidedBy", username), false);
         review.close(item, "placed in " + result.conversationReference(), username);
@@ -65,6 +70,14 @@ public final class ReviewDecisions {
         intake.find(account, intakeKey).ifPresent(d -> intake.finish(account, d, "DISCARDED",
                 Map.of("decidedBy", username), false));
         review.close(item, "discarded", username);
+    }
+
+    /** The mailbox scope holding the named conversation: the mailbox itself, else one of its routing targets. */
+    private long scopeOf(Mailbox mailbox, String reference) {
+        for (long scope : router.scopes(mailbox)) {
+            if (placement.holds(scope, reference)) return scope;
+        }
+        throw new IllegalArgumentException("The conversation " + reference + " is not reachable from this mailbox");
     }
 
     private StoredRecord openItem(String intakeKey) {

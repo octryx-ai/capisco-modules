@@ -18,6 +18,10 @@ public final class MailCollections {
     public static final String AUTOMATIC_SENDERS = "mail.automatic-sender";
     public static final String TEST_TRANSPORT = "mail.test-transport";
     public static final String KEYS = "mail.key";
+    public static final String MAILBOXES = "mail.mailbox";
+    public static final String QUARANTINE = "mail.quarantine";
+    public static final String ROUTING_RULES = "mail.routing-rule";
+    public static final String LOOP = "mail.loop";
 
     private MailCollections() {
     }

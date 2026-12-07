@@ -4,29 +4,48 @@ import java.util.Locale;
 import java.util.Set;
 
 /**
- * Classifies a received message before threading (RFC 3834, RFC 3464): delivery reports first, then mail marked
- * as automatically submitted or sent by a mailer daemon, then list and bulk mail.
+ * Classifies a received message before threading (RFC 3834, RFC 3464, RFC 2369, RFC 2919): delivery reports first,
+ * then read receipts and automatic answers, mail from a mailer daemon, then mailing list and bulk mail.
  */
 public final class MailClassifier {
 
-    private static final Set<String> AUTOMATIC_PRECEDENCE = Set.of("auto_reply", "auto-reply");
-    private static final Set<String> BULK_PRECEDENCE = Set.of("bulk", "junk", "list");
+    private static final Set<String> REPLY_PRECEDENCE = Set.of("auto_reply", "auto-reply");
+    private static final Set<String> BULK_PRECEDENCE = Set.of("bulk", "junk");
     private static final Set<String> DAEMONS = Set.of("mailer-daemon", "postmaster", "mail-daemon");
 
     private MailClassifier() {
     }
 
     public static MailClass classify(ParsedMail mail) {
-        if (mail.deliveryReport() != null) return MailClass.DELIVERY_REPORT;
+        return explain(mail).kind();
+    }
+
+    public static Classification explain(ParsedMail mail) {
+        if (mail.deliveryReport() != null) return new Classification(MailClass.DELIVERY_REPORT, "delivery status report");
+        if ("disposition-notification".equals(lower(mail.signal("report-type")))) {
+            return new Classification(MailClass.AUTOMATIC, "read receipt");
+        }
         String submitted = lower(mail.signal("auto-submitted"));
-        if (submitted != null && !submitted.startsWith("no")) return MailClass.AUTOMATIC;
-        if (mail.signal("x-autoreply") != null || mail.signal("x-autorespond") != null) return MailClass.AUTOMATIC;
+        if (submitted != null && !submitted.startsWith("no")) {
+            MailClass kind = submitted.startsWith("auto-replied") ? MailClass.AUTO_REPLY : MailClass.AUTOMATIC;
+            return new Classification(kind, "Auto-Submitted: " + submitted);
+        }
+        if (mail.signal("x-autoreply") != null) return new Classification(MailClass.AUTO_REPLY, "X-Autoreply");
+        if (mail.signal("x-autorespond") != null) return new Classification(MailClass.AUTO_REPLY, "X-Autorespond");
         String precedence = lower(mail.signal("precedence"));
-        if (precedence != null && AUTOMATIC_PRECEDENCE.contains(precedence)) return MailClass.AUTOMATIC;
-        if ("<>".equals(mail.returnPath()) || daemon(mail.fromAddress())) return MailClass.AUTOMATIC;
-        if (precedence != null && BULK_PRECEDENCE.contains(precedence)) return MailClass.BULK;
-        if (mail.signal("list-id") != null || mail.signal("list-unsubscribe") != null) return MailClass.BULK;
-        return MailClass.PERSONAL;
+        if (precedence != null && REPLY_PRECEDENCE.contains(precedence)) {
+            return new Classification(MailClass.AUTO_REPLY, "Precedence: " + precedence);
+        }
+        if ("<>".equals(mail.returnPath())) return new Classification(MailClass.AUTOMATIC, "empty return path");
+        if (daemon(mail.fromAddress())) return new Classification(MailClass.AUTOMATIC, "sent by a mailer daemon");
+        if (mail.signal("list-id") != null) return new Classification(MailClass.LIST, "List-Id");
+        if (mail.signal("list-post") != null) return new Classification(MailClass.LIST, "List-Post");
+        if ("list".equals(precedence)) return new Classification(MailClass.LIST, "Precedence: list");
+        if (precedence != null && BULK_PRECEDENCE.contains(precedence)) {
+            return new Classification(MailClass.BULK, "Precedence: " + precedence);
+        }
+        if (mail.signal("list-unsubscribe") != null) return new Classification(MailClass.BULK, "List-Unsubscribe");
+        return new Classification(MailClass.PERSONAL, null);
     }
 
     private static boolean daemon(String address) {

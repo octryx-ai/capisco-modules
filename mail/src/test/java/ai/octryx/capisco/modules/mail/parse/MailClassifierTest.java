@@ -16,16 +16,25 @@ class MailClassifierTest {
     }
 
     @Test
-    @DisplayName("RFC 3834 signals mark automatic mail; list and bulk headers mark bulk; the rest is personal")
+    @DisplayName("Automatic answers, system mail, read receipts, lists and bulk are told apart; the rest is personal")
     void classifies() {
-        assertEquals(MailClass.AUTOMATIC, MailClassifier.classify(with("a@x.test", null, Map.of("auto-submitted", "auto-replied"))));
+        assertEquals(MailClass.AUTO_REPLY, MailClassifier.classify(with("a@x.test", null, Map.of("auto-submitted", "auto-replied"))));
+        assertEquals(MailClass.AUTOMATIC, MailClassifier.classify(with("a@x.test", null, Map.of("auto-submitted", "auto-generated"))));
         assertEquals(MailClass.PERSONAL, MailClassifier.classify(with("a@x.test", null, Map.of("auto-submitted", "no"))));
-        assertEquals(MailClass.AUTOMATIC, MailClassifier.classify(with("a@x.test", null, Map.of("x-autoreply", "yes"))));
+        assertEquals(MailClass.AUTO_REPLY, MailClassifier.classify(with("a@x.test", null, Map.of("x-autoreply", "yes"))));
+        assertEquals(MailClass.AUTO_REPLY, MailClassifier.classify(with("a@x.test", null, Map.of("precedence", "auto_reply"))));
         assertEquals(MailClass.AUTOMATIC, MailClassifier.classify(with("MAILER-DAEMON@x.test", null, Map.of())));
         assertEquals(MailClass.AUTOMATIC, MailClassifier.classify(with("a@x.test", "<>", Map.of())));
+        assertEquals(MailClass.AUTOMATIC, MailClassifier.classify(with("a@x.test", null,
+                Map.of("report-type", "disposition-notification"))), "a read receipt");
         assertEquals(MailClass.BULK, MailClassifier.classify(with("a@x.test", null, Map.of("precedence", "bulk"))));
-        assertEquals(MailClass.BULK, MailClassifier.classify(with("a@x.test", null, Map.of("list-id", "<l.x.test>"))));
+        assertEquals(MailClass.BULK, MailClassifier.classify(with("a@x.test", null, Map.of("list-unsubscribe", "<mailto:u@x.test>"))));
+        assertEquals(MailClass.LIST, MailClassifier.classify(with("a@x.test", null, Map.of("list-id", "<l.x.test>"))));
+        assertEquals(MailClass.LIST, MailClassifier.classify(with("a@x.test", null,
+                Map.of("list-post", "<mailto:l@x.test>", "precedence", "bulk"))), "a list wins over its bulk marker");
         assertEquals(MailClass.PERSONAL, MailClassifier.classify(with("a@x.test", "<a@x.test>", Map.of())));
+        assertEquals("Auto-Submitted: auto-replied",
+                MailClassifier.explain(with("a@x.test", null, Map.of("auto-submitted", "auto-replied"))).signal());
     }
 
     @Test

@@ -19,6 +19,7 @@ public class TestHost implements MessagingHost {
     public final Map<String, String> settings = new HashMap<>();
     public final Map<String, Map<String, Object>> fired = new LinkedHashMap<>();
     public final List<String> approvedHosts = new ArrayList<>();
+    public final List<ai.octryx.capisco.moduleapi.inbound.AccountSummary> accounts = new ArrayList<>();
     public ConversationGateway conversations;
 
     @Override
@@ -92,6 +93,11 @@ public class TestHost implements MessagingHost {
         String out = text;
         for (var e : variables.entrySet()) out = out.replace("${" + e.getKey() + "}", e.getValue());
         return out;
+    }
+
+    @Override
+    public List<ai.octryx.capisco.moduleapi.inbound.AccountSummary> inboundAccounts(String adapterType) {
+        return List.copyOf(accounts);
     }
 
     @Override

@@ -10,6 +10,8 @@ import ai.octryx.capisco.modules.mail.oauth.OAuthFlow;
 import ai.octryx.capisco.modules.mail.oauth.OAuthTokens;
 import ai.octryx.capisco.modules.mail.oauth.TokenHttp;
 import ai.octryx.capisco.modules.mail.parse.MimeReader;
+import ai.octryx.capisco.modules.mail.quarantine.Quarantine;
+import ai.octryx.capisco.modules.mail.route.MailRouter;
 import ai.octryx.capisco.modules.mail.send.*;
 import ai.octryx.capisco.modules.mail.store.*;
 import ai.octryx.capisco.modules.mail.thread.ReplyTokens;
@@ -56,6 +58,12 @@ public final class MailModule {
     private final SignatureResolver signatures;
     private final MailComposer composer;
     private final ReviewDecisions decisions;
+    private final Mailboxes mailboxes;
+    private final ConfigRecords routingRules;
+    private final MailRouter router;
+    private final Quarantine quarantine;
+    private final LoopGuard guard;
+    private final QuarantineDecisions quarantineDecisions;
 
     public MailModule(MessagingHost host, MailSettings settings, Clock clock) {
         this.host = host;
@@ -73,7 +81,13 @@ public final class MailModule {
         diagnostics = new Diagnostics(records, clock, settings.diagnosticsDays());
         review = new ReviewQueue(records, clock);
         index = new MessageIndex(records);
-        throttle = new SendThrottle(records, clock, settings.automaticPerRecipientHour());
+        guard = new LoopGuard(records, clock, settings.protection());
+        throttle = new SendThrottle(records, clock, settings.automaticPerRecipientHour(),
+                settings.protection().identityPerHour(), guard);
+        mailboxes = new Mailboxes(host);
+        routingRules = new ConfigRecords(records, MailCollections.ROUTING_RULES, "route");
+        router = new MailRouter(routingRules, mailboxes);
+        quarantine = new Quarantine(records, clock);
         intake = new IntakeLog(records, clock);
         TokenHttp http = new TokenHttp(host.network(), Duration.ofSeconds(settings.timeoutSeconds()));
         tokens = new OAuthTokens(host, oauthConnections, http, clock);
@@ -83,14 +97,15 @@ public final class MailModule {
         smtp = new SmtpTransport(logins, settings);
         testTransport = new TestTransport(records, clock);
         replyTokens = new ReplyTokens(host);
-        placement = new MailPlacement(host, index);
+        placement = new MailPlacement(host, index, mailboxes);
         processor = new IntakeProcessor(intake, new MimeReader(settings),
                 new ThreadResolver(host.conversations(), replyTokens), placement,
                 new DeliveryReports(host.conversations(), index, diagnostics, clock), index, review, diagnostics,
-                throttle, host.conversations());
+                throttle, host.conversations(), router, quarantine, guard, settings.protection());
         signatures = new SignatureResolver(host, signatureRules, personalSignatures);
         composer = new MailComposer(host, identities, signatures, replyTokens, index, throttle, settings, clock, new MailLayouts(layouts), bodyRenderer);
-        decisions = new ReviewDecisions(review, intake, placement, settings);
+        decisions = new ReviewDecisions(review, intake, placement, mailboxes, router, settings);
+        quarantineDecisions = new QuarantineDecisions(quarantine, intake, processor, mailboxes);
     }
 
     /** The module of a host, created on first use with the host's settings. */
@@ -124,4 +139,10 @@ public final class MailModule {
     public SignatureResolver signatures() { return signatures; }
     public MailComposer composer() { return composer; }
     public ReviewDecisions decisions() { return decisions; }
+    public Mailboxes mailboxes() { return mailboxes; }
+    public ConfigRecords routingRules() { return routingRules; }
+    public MailRouter router() { return router; }
+    public Quarantine quarantine() { return quarantine; }
+    public LoopGuard guard() { return guard; }
+    public QuarantineDecisions quarantineDecisions() { return quarantineDecisions; }
 }

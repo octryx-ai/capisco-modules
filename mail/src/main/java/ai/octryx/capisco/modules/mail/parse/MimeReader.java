@@ -3,19 +3,16 @@ package ai.octryx.capisco.modules.mail.parse;
 import ai.octryx.capisco.moduleapi.messaging.InboundAttachment;
 import ai.octryx.capisco.modules.mail.MailSettings;
 import ai.octryx.capisco.modules.mail.store.Hashes;
-import jakarta.mail.BodyPart;
-import jakarta.mail.Multipart;
-import jakarta.mail.Part;
+import jakarta.mail.Header;
 import jakarta.mail.Session;
 import jakarta.mail.internet.ContentType;
 import jakarta.mail.internet.InternetAddress;
 import jakarta.mail.internet.MimeMessage;
-import jakarta.mail.internet.MimeUtility;
 import org.jsoup.Jsoup;
 import org.jsoup.safety.Safelist;
 
 import java.io.ByteArrayInputStream;
-import java.io.InputStream;
+import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
 
@@ -27,7 +24,10 @@ public final class MimeReader {
 
     private static final Session SESSION = Session.getInstance(new Properties());
     private static final List<String> SIGNALS = List.of("auto-submitted", "precedence", "list-id", "list-unsubscribe",
-            "x-autoreply", "x-autorespond", "x-auto-response-suppress");
+            "list-post", "x-autoreply", "x-autorespond", "x-auto-response-suppress");
+    private static final List<String> DELIVERED_TO = List.of("Delivered-To", "X-Original-To", "Envelope-To",
+            "X-Envelope-To");
+    private static final List<String> FINGERPRINTED = List.of("Message-ID", "From", "To", "Cc", "Subject", "Date");
 
     private final MailSettings limits;
 
@@ -36,35 +36,40 @@ public final class MimeReader {
     }
 
     public ParsedMail read(byte[] raw) throws MimeLimitException {
-        if (raw.length > limits.maxMessageBytes()) throw new MimeLimitException("The message is larger than allowed");
+        if (raw.length > limits.maxMessageBytes()) {
+            throw new MimeLimitException(MimeLimitException.Kind.OVERSIZED, "The message is larger than allowed");
+        }
+        MimeMessage message = open(raw);
+        MimeWalk walk = new MimeWalk(limits);
         try {
-            MimeMessage message = new MimeMessage(SESSION, new ByteArrayInputStream(raw));
-            Walk walk = new Walk();
             walk.visit(message, 0);
-            Map<String, String> signals = new LinkedHashMap<>();
-            for (String name : SIGNALS) {
-                String value = message.getHeader(name, ",");
-                if (value != null) signals.put(name, clip(value, 500));
-            }
-            InternetAddress from = firstAddress(message.getHeader("From", ","));
-            String returnPath = message.getHeader("Return-Path", ",");
-            DeliveryReport report = walk.statusBody == null ? null
-                    : DeliveryStatusParser.parse(walk.statusBody, walk.originalMessageId);
-            String text = walk.text.isEmpty() && walk.html != null ? Jsoup.parse(walk.html).wholeText() : walk.text.toString();
-            return new ParsedMail(MessageIds.first(message.getHeader("Message-ID", ",")),
-                    MessageIds.parse(message.getHeader("In-Reply-To", " ")),
-                    MessageIds.parse(message.getHeader("References", " ")),
-                    clip(decode(message.getHeader("Subject", " ")), 500),
-                    from == null ? null : from.getAddress().toLowerCase(Locale.ROOT),
-                    from == null ? null : clip(from.getPersonal(), 200),
-                    addresses(message.getHeader("To", ",")), addresses(message.getHeader("Cc", ",")),
-                    returnPath == null ? null : returnPath.strip(), signals, clip(text, limits.maxTextChars()),
-                    walk.html == null ? null : clean(walk.html), walk.files, report, Hashes.sha256(raw));
         } catch (MimeLimitException e) {
             throw e;
         } catch (Exception e) {
-            throw new MimeLimitException("The message cannot be read: " + e.getClass().getSimpleName());
+            throw new MimeLimitException(MimeLimitException.Kind.BROKEN,
+                    "The message structure cannot be read: " + e.getClass().getSimpleName());
         }
+        DeliveryReport report = walk.statusBody == null ? null
+                : DeliveryStatusParser.parse(walk.statusBody, walk.originalMessageId);
+        String text = walk.text.isEmpty() && walk.html != null ? Jsoup.parse(walk.html).wholeText() : walk.text.toString();
+        ParsedMail mail = assemble(message, raw, TextDecoding.withoutControls(text),
+                walk.html == null ? null : clean(walk.html), walk.files, report, walk.problems);
+        if (mail.fromAddress() == null) {
+            throw new MimeLimitException(MimeLimitException.Kind.BROKEN, "The message has no readable sender address");
+        }
+        return mail;
+    }
+
+    /** Headers and the raw body as plain text, without files: for a broken message a person chose to release. */
+    public ParsedMail readDegraded(byte[] raw) throws MimeLimitException {
+        MimeMessage message = open(raw);
+        int start = bodyStart(raw);
+        int length = Math.min(raw.length - start, limits.maxTextChars() * 4);
+        byte[] body = Arrays.copyOfRange(raw, start, start + Math.max(0, length));
+        String text = TextDecoding.decode(body, TextDecoding.charsetOf(header(message, "Content-Type")));
+        if (text.length() > limits.maxTextChars()) text = text.substring(0, limits.maxTextChars());
+        return assemble(message, raw, text, null, List.of(), null,
+                List.of("Read as plain text because the structure could not be used"));
     }
 
     /** Basic formatting only: no images, scripts, styles, forms or frames; links get rel=nofollow. */
@@ -72,107 +77,123 @@ public final class MimeReader {
         return Jsoup.clean(html, Safelist.basic());
     }
 
-    /** Collects text, HTML, files and report parts depth first. */
-    private final class Walk {
-        final StringBuilder text = new StringBuilder();
-        String html;
-        String statusBody;
-        String originalMessageId;
-        final List<InboundAttachment> files = new ArrayList<>();
-        int parts;
-        long fileBytes;
-
-        void visit(Part part, int depth) throws Exception {
-            if (depth > limits.maxDepth()) throw new MimeLimitException("The message is nested too deeply");
-            if (++parts > limits.maxParts()) throw new MimeLimitException("The message has too many parts");
-            ContentType type = contentType(part);
-            String base = type.getBaseType().toLowerCase(Locale.ROOT);
-            if (base.startsWith("multipart/")) {
-                Multipart multipart = (Multipart) part.getContent();
-                for (int i = 0; i < multipart.getCount(); i++) {
-                    BodyPart child = multipart.getBodyPart(i);
-                    visit(child, depth + 1);
-                }
-                return;
-            }
-            if (base.equals("message/delivery-status")) {
-                statusBody = read(part.getInputStream(), 256 * 1024);
-                return;
-            }
-            if (statusBody != null || base.equals("text/rfc822-headers")) {
-                if (base.equals("message/rfc822") || base.equals("text/rfc822-headers")) {
-                    originalMessageId = originalId(part);
-                    return;
-                }
-            }
-            boolean attachment = Part.ATTACHMENT.equalsIgnoreCase(part.getDisposition()) || part.getFileName() != null;
-            if (!attachment && base.equals("text/plain") && text.isEmpty()) {
-                text.append(clip(textOf(part), limits.maxTextChars()));
-            } else if (!attachment && base.equals("text/html") && html == null) {
-                html = clip(textOf(part), limits.maxTextChars() * 2);
-            } else {
-                file(part, base);
-            }
+    private static MimeMessage open(byte[] raw) throws MimeLimitException {
+        try {
+            return new MimeMessage(SESSION, new ByteArrayInputStream(raw));
+        } catch (Exception e) {
+            throw new MimeLimitException(MimeLimitException.Kind.BROKEN, "The message headers cannot be read");
         }
+    }
 
-        private void file(Part part, String base) throws Exception {
-            byte[] content = part.getInputStream().readAllBytes();
-            fileBytes += content.length;
-            if (fileBytes > limits.maxMessageBytes()) throw new MimeLimitException("The files are larger than allowed");
-            String name = part.getFileName() == null ? null : decode(part.getFileName());
-            String contentId = part instanceof jakarta.mail.internet.MimePart mime ? mime.getContentID() : null;
-            files.add(new InboundAttachment(name == null ? "attachment" : name, base, contentId,
-                    Part.INLINE.equalsIgnoreCase(part.getDisposition()), content));
+    private ParsedMail assemble(MimeMessage message, byte[] raw, String text, String html,
+                                List<InboundAttachment> files, DeliveryReport report, List<String> problems) {
+        Map<String, String> signals = new LinkedHashMap<>();
+        for (String name : SIGNALS) {
+            String value = header(message, name);
+            if (value != null) signals.put(name, clip(HeaderText.decode(value), 500));
         }
+        String reportType = reportType(header(message, "Content-Type"));
+        if (reportType != null) signals.put("report-type", reportType);
+        String rawFrom = HeaderText.repair(HeaderText.unfold(header(message, "From")));
+        InternetAddress from = firstAddress(rawFrom);
+        String returnPath = header(message, "Return-Path");
+        String messageId = MessageIds.first(header(message, "Message-ID"));
+        return new ParsedMail(messageId, MessageIds.parse(header(message, "In-Reply-To")),
+                MessageIds.parse(header(message, "References")), clip(HeaderText.decode(header(message, "Subject")), 500),
+                from == null ? null : from.getAddress().toLowerCase(Locale.ROOT),
+                from == null ? null : clip(displayName(rawFrom), 200), addresses(header(message, "To")),
+                addresses(header(message, "Cc")), returnPath == null ? null : returnPath.strip(), signals,
+                clip(text, limits.maxTextChars()), html, files, report, Hashes.sha256(raw),
+                trace(message, raw, problems));
+    }
 
-        /** The Message-ID of the returned original, from its headers only. */
-        private String originalId(Part part) throws Exception {
-            String head = read(part.getInputStream(), 64 * 1024);
-            int end = head.indexOf("\n\n");
-            if (end < 0) end = head.indexOf("\r\n\r\n");
-            String headers = end < 0 ? head : head.substring(0, end);
-            for (String line : headers.replace("\r\n", "\n").replaceAll("\n[ \t]+", " ").split("\n")) {
-                if (line.toLowerCase(Locale.ROOT).startsWith("message-id:")) return MessageIds.first(line.substring(11));
+    private MailTrace trace(MimeMessage message, byte[] raw, List<String> problems) {
+        List<String> deliveredTo = new ArrayList<>();
+        for (String name : DELIVERED_TO) deliveredTo.addAll(addresses(header(message, name)));
+        Map<String, String> headers = new LinkedHashMap<>();
+        List<String> authentication = new ArrayList<>();
+        int hops = 0;
+        try {
+            Enumeration<Header> all = message.getAllHeaders();
+            while (all.hasMoreElements()) {
+                Header h = all.nextElement();
+                String name = h.getName().toLowerCase(Locale.ROOT);
+                if (name.equals("received")) hops++;
+                if (name.equals("authentication-results") && authentication.size() < 10) {
+                    authentication.add(clip(HeaderText.decode(h.getValue()), 1000));
+                }
+                if (headers.size() < 200) headers.putIfAbsent(name, clip(HeaderText.decode(h.getValue()), 1000));
             }
+        } catch (Exception e) {
+            // headers that cannot be listed leave the trace partial
+        }
+        return new MailTrace(deliveredTo.stream().distinct().limit(20).toList(), hops, authentication, headers,
+                fingerprint(message, raw), problems);
+    }
+
+    /** The message without the trace headers that relays add: chosen headers plus the body bytes. */
+    private static String fingerprint(MimeMessage message, byte[] raw) {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        for (String name : FINGERPRINTED) {
+            String value = header(message, name);
+            out.writeBytes((name + ":" + (value == null ? "" : HeaderText.unfold(value).strip()) + "\n")
+                    .getBytes(StandardCharsets.UTF_8));
+        }
+        int start = bodyStart(raw);
+        out.write(raw, start, raw.length - start);
+        return Hashes.sha256(out.toByteArray());
+    }
+
+    private static int bodyStart(byte[] raw) {
+        for (int i = 0; i + 1 < raw.length; i++) {
+            if (raw[i] == '\n' && raw[i + 1] == '\n') return i + 2;
+            if (raw[i] == '\n' && raw[i + 1] == '\r' && i + 2 < raw.length && raw[i + 2] == '\n') return i + 3;
+        }
+        return raw.length;
+    }
+
+    private static String header(MimeMessage message, String name) {
+        try {
+            return message.getHeader(name, ",");
+        } catch (Exception e) {
             return null;
         }
     }
 
-    private static ContentType contentType(Part part) {
+    private static String reportType(String contentType) {
+        if (contentType == null) return null;
         try {
-            return new ContentType(part.getContentType());
+            ContentType type = new ContentType(contentType);
+            return type.match("multipart/report") ? type.getParameter("report-type") : null;
         } catch (Exception e) {
-            try {
-                return new ContentType("application/octet-stream");
-            } catch (Exception impossible) {
-                throw new IllegalStateException(impossible);
-            }
+            return null;
         }
     }
 
-    /** A text part in its declared charset; an unknown charset is read as UTF-8. */
-    private static String textOf(Part part) throws Exception {
-        try {
-            Object content = part.getContent();
-            if (content instanceof String s) return s;
-        } catch (java.io.UnsupportedEncodingException e) {
-            // falls back to UTF-8 below
+    /** The display name before the address, or a trailing comment, decoded. */
+    static String displayName(String rawFrom) {
+        if (rawFrom == null) return null;
+        String name = null;
+        int angle = rawFrom.lastIndexOf('<');
+        if (angle > 0) {
+            name = rawFrom.substring(0, angle).strip();
+        } else if (rawFrom.indexOf('(') >= 0 && rawFrom.lastIndexOf(')') > rawFrom.indexOf('(')) {
+            name = rawFrom.substring(rawFrom.indexOf('(') + 1, rawFrom.lastIndexOf(')'));
         }
-        return read(part.getInputStream(), Integer.MAX_VALUE - 16);
-    }
-
-    private static String read(InputStream in, int maxBytes) throws Exception {
-        try (in) {
-            byte[] bytes = in.readNBytes(maxBytes);
-            return new String(bytes, StandardCharsets.UTF_8);
+        if (name == null) return null;
+        if (name.length() >= 2 && name.startsWith("\"") && name.endsWith("\"")) {
+            name = name.substring(1, name.length() - 1).replace("\\\"", "\"").replace("\\\\", "\\");
         }
+        String decoded = HeaderText.decode(name);
+        return decoded == null || decoded.isBlank() ? null : decoded;
     }
 
     private static List<String> addresses(String header) {
         if (header == null) return List.of();
         try {
-            return Arrays.stream(InternetAddress.parseHeader(header, false)).map(InternetAddress::getAddress)
-                    .filter(Objects::nonNull).map(a -> a.toLowerCase(Locale.ROOT)).distinct().limit(100).toList();
+            return Arrays.stream(InternetAddress.parseHeader(HeaderText.repair(HeaderText.unfold(header)), false))
+                    .map(InternetAddress::getAddress).filter(Objects::nonNull).map(a -> a.toLowerCase(Locale.ROOT))
+                    .distinct().limit(100).toList();
         } catch (Exception e) {
             return List.of();
         }
@@ -182,18 +203,10 @@ public final class MimeReader {
         if (header == null) return null;
         try {
             InternetAddress[] found = InternetAddress.parseHeader(header, false);
-            return found.length == 0 || found[0].getAddress() == null ? null : found[0];
+            return found.length == 0 || found[0].getAddress() == null || !found[0].getAddress().contains("@") ? null
+                    : found[0];
         } catch (Exception e) {
             return null;
-        }
-    }
-
-    private static String decode(String value) {
-        if (value == null) return null;
-        try {
-            return MimeUtility.decodeText(MimeUtility.unfold(value));
-        } catch (Exception e) {
-            return value;
         }
     }
 

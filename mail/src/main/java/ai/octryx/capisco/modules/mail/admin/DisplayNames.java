@@ -31,4 +31,15 @@ public final class DisplayNames {
         Optional<String> name = host.workspaceName(id);
         return name.orElse(String.valueOf(id));
     }
+
+    /** A stored instant as "2026-12-07 10:20" (UTC), for lists; anything else as it is. */
+    static String time(String instant) {
+        if (instant == null) return "";
+        try {
+            return java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm").withZone(java.time.ZoneOffset.UTC)
+                    .format(java.time.Instant.parse(instant));
+        } catch (java.time.format.DateTimeParseException e) {
+            return instant;
+        }
+    }
 }

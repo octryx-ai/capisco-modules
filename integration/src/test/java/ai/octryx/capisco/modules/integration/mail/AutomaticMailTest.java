@@ -91,8 +91,8 @@ class AutomaticMailTest extends MailTestBase {
                 """, "support@team.test");
         poll(box);
         assertEquals(2, triggers.fired.size(), "uncorrelated automatic and bulk mail start nothing");
-        var thread = module().diagnostics().latest(50).stream().filter(r -> "THREAD".equals(r.state()))
+        var routed = module().diagnostics().latest(50).stream().filter(r -> "ROUTE".equals(r.state()))
                 .map(r -> r.text("outcome")).toList();
-        assertTrue(thread.containsAll(List.of("IGNORE")), String.valueOf(thread));
+        assertTrue(routed.contains("IGNORE"), "routing ignores automatic mail without a conversation: " + routed);
     }
 }

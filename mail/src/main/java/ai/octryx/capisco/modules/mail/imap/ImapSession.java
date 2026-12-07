@@ -5,6 +5,7 @@ import ai.octryx.capisco.moduleapi.inbound.InboundSession;
 import ai.octryx.capisco.moduleapi.inbound.PollOutcome;
 import ai.octryx.capisco.modules.mail.MailModule;
 import ai.octryx.capisco.modules.mail.intake.IntakeLog;
+import ai.octryx.capisco.modules.mail.quarantine.Quarantine;
 import ai.octryx.capisco.modules.mail.store.Diagnostics;
 import ai.octryx.capisco.modules.mail.store.Values;
 import jakarta.mail.*;
@@ -17,6 +18,8 @@ import java.util.*;
  * durably before the cursor moves. A changed UIDVALIDITY restarts the folder; content hashes keep placed mail single.
  */
 final class ImapSession implements InboundSession {
+
+    private static final long RELEASE_FACTOR = 4;
 
     private final MailModule module;
     private final AdapterAccount account;
@@ -33,6 +36,7 @@ final class ImapSession implements InboundSession {
     @Override
     public PollOutcome poll() throws Exception {
         int batch = module.settings().batchSize();
+        module.mailboxes().remember(imap.mailbox());
         module.processor().processPending(imap.mailbox(), batch);
         if (!store.isConnected()) store = module.imap().connect(imap.server());
         Folder folder = store.getFolder(imap.folder());
@@ -43,6 +47,7 @@ final class ImapSession implements InboundSession {
             UIDFolder uids = (UIDFolder) folder;
             long validity = uids.getUIDValidity();
             long last = cursor(validity);
+            refetch(uids, validity);
             Message[] found = uids.getMessagesByUID(last + 1, UIDFolder.MAXUID);
             FetchProfile profile = new FetchProfile();
             profile.add(UIDFolder.FetchProfileItem.UID);
@@ -90,16 +95,48 @@ final class ImapSession implements InboundSession {
 
     private boolean store(Message message, long validity, long uid) throws Exception {
         IntakeLog intake = module.intake();
+        long max = module.settings().maxMessageBytes();
         long size = message.getSize();
-        if (size > module.settings().maxMessageBytes()) {
-            return intake.refuse(imap.mailbox(), imap.folder(), validity, uid, size, "larger than allowed");
-        }
+        if (size > max) return refuse(validity, uid, size);
         ByteArrayOutputStream raw = new ByteArrayOutputStream(Math.max(1024, (int) Math.min(size, 1 << 20)));
         message.writeTo(raw);
-        if (raw.size() > module.settings().maxMessageBytes()) {
-            return intake.refuse(imap.mailbox(), imap.folder(), validity, uid, raw.size(), "larger than allowed");
-        }
+        if (raw.size() > max) return refuse(validity, uid, raw.size());
         return intake.receive(imap.mailbox(), imap.folder(), validity, uid, raw.toByteArray());
+    }
+
+    /** Leaves a too large mail on the server and holds a note of it, so a person can still have it read as text. */
+    private boolean refuse(long validity, long uid, long size) {
+        boolean fresh = module.intake().refuse(imap.mailbox(), imap.folder(), validity, uid, size, "larger than allowed");
+        if (fresh) {
+            module.quarantine().hold(imap.mailbox(), IntakeLog.key(imap.mailbox().tenantId(), account.id(),
+                    imap.folder(), validity, uid), Quarantine.Reason.OVERSIZED, "not fetched: " + size
+                    + " bytes, more than the " + module.settings().maxMessageBytes() + " allowed", null, null, size);
+        }
+        return fresh;
+    }
+
+    /** Fetches mail a person released after it was too large to fetch, up to four times the limit. */
+    private void refetch(UIDFolder uids, long validity) throws Exception {
+        IntakeLog intake = module.intake();
+        for (var request : intake.fetchRequests(account.id())) {
+            if (Values.longNumber(request.data(), "uidValidity", -1) != validity
+                    || !imap.folder().equals(Values.text(request.data(), "folder"))) {
+                intake.finish(account.id(), request, "GONE", Map.of("detail", "the folder changed"), false);
+                continue;
+            }
+            Message message = uids.getMessageByUID(Values.longNumber(request.data(), "uid", -1));
+            if (message == null) {
+                intake.finish(account.id(), request, "GONE", Map.of("detail", "no longer on the server"), false);
+                continue;
+            }
+            ByteArrayOutputStream raw = new ByteArrayOutputStream();
+            if (message.getSize() <= RELEASE_FACTOR * module.settings().maxMessageBytes()) message.writeTo(raw);
+            if (raw.size() == 0 || raw.size() > RELEASE_FACTOR * module.settings().maxMessageBytes()) {
+                intake.finish(account.id(), request, "REFUSED", Map.of("detail", "too large even to read as text"), false);
+                continue;
+            }
+            intake.refetched(imap.mailbox(), request, raw.toByteArray());
+        }
     }
 
     /** Marks or moves only deliveries that are durably placed or waiting for review. */

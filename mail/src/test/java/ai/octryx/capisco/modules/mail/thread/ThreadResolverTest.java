@@ -93,7 +93,7 @@ class ThreadResolverTest {
         assertEquals("C-BBBB2222", d.reference());
         String forged = ours.replace("C-BBBB2222", "C-AAAA1111");
         var f = resolver.decide(mailbox, mail("ann@example.test", List.of(forged), List.of(), "x"), MailClass.PERSONAL);
-        assertEquals(Outcome.NEW, f.outcome());
+        assertEquals(Outcome.UNMATCHED, f.outcome());
         scope.merged.put("C-BBBB2222", "C-AAAA1111");
         assertEquals("C-AAAA1111", resolver.decide(mailbox, mail("ann@example.test", List.of(ours), List.of(), "x"),
                 MailClass.PERSONAL).reference(), "followed past a merge");
@@ -122,13 +122,11 @@ class ThreadResolverTest {
     }
 
     @Test
-    @DisplayName("Automatic mail without a match starts nothing; personal mail starts a conversation if allowed")
+    @DisplayName("Mail without a match is left to routing, whatever its class")
     void unmatched() {
-        assertEquals(Outcome.IGNORE, resolver.decide(mailbox, mail("ann@example.test", List.of(), List.of(), "Away"),
+        assertEquals(Outcome.UNMATCHED, resolver.decide(mailbox, mail("ann@example.test", List.of(), List.of(), "Away"),
                 MailClass.AUTOMATIC).outcome());
-        assertEquals(Outcome.NEW, resolver.decide(mailbox, mail("new@example.test", List.of(), List.of(), "Hi"),
-                MailClass.PERSONAL).outcome());
-        assertEquals(Outcome.REVIEW, resolver.decide(new MailboxPolicy(1, false, List.of()),
+        assertEquals(Outcome.UNMATCHED, resolver.decide(new MailboxPolicy(1, false, List.of()),
                 mail("new@example.test", List.of(), List.of(), "Hi"), MailClass.PERSONAL).outcome());
     }
 

@@ -11,8 +11,8 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
- * The tokens of OAuth connections, sealed with the host's secret encryption. An access token about to expire is
- * renewed with the refresh token; a refused renewal marks the connection as needing a new consent.
+ * The tokens of OAuth connections, sealed with the host's secret encryption and renewed shortly before they expire.
+ * Only a refused grant asks for a new consent; a failing provider keeps the connection and its still valid token.
  */
 public class OAuthTokens {
 
@@ -54,14 +54,33 @@ public class OAuthTokens {
         form.put("client_id", c.clientId());
         form.put("client_secret", clientSecret(c));
         if (!endpoints.scopes().isBlank()) form.put("scope", endpoints.scopes());
-        TokenHttp.Answer answer = http.post(endpoints.tokenUrl(), form);
+        boolean stillValid = access != null && expires > clock.instant().getEpochSecond();
+        TokenHttp.Answer answer;
+        try {
+            answer = http.post(endpoints.tokenUrl(), form);
+        } catch (IllegalStateException e) {
+            if (stillValid) return access;
+            throw new IllegalStateException("The OAuth renewal failed for now: " + e.getMessage());
+        }
         if (!answer.ok() || answer.fields().get("access_token") == null) {
             String error = answer.fields().getOrDefault("error", "HTTP " + answer.status());
+            if (!refusedGrant(answer)) {
+                if (stillValid) return access;
+                throw new IllegalStateException("The OAuth renewal failed for now (" + error + ")");
+            }
             mark(connectionId, NEEDS_CONSENT, "Renewal refused: " + error);
             throw new IllegalStateException("The OAuth renewal was refused (" + error + ")");
         }
         store(connectionId, answer.fields(), refresh, Values.text(data, "_connectedBy"));
         return answer.fields().get("access_token");
+    }
+
+    /** The provider refused the grant (RFC 6749 5.2): revoked, expired or for another client; retrying cannot help. */
+    static boolean refusedGrant(TokenHttp.Answer answer) {
+        String error = answer.fields().get("error");
+        if (error != null) return error.equals("invalid_grant") || error.equals("invalid_client")
+                || error.equals("unauthorized_client");
+        return answer.status() == 400 || answer.status() == 401;
     }
 
     /** Keeps a token answer; a missing refresh token keeps the earlier one (providers rotate only sometimes). */
