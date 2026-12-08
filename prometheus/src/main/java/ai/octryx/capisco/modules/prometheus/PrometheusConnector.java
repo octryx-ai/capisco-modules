@@ -15,6 +15,8 @@ import ai.octryx.capisco.moduleapi.connector.ConnectorResponse;
 import ai.octryx.capisco.moduleapi.connector.ConnectorRows;
 import ai.octryx.capisco.moduleapi.connector.ConnectorTarget;
 import ai.octryx.capisco.moduleapi.connector.OperationKind;
+import ai.octryx.capisco.moduleapi.telemetry.TelemetryConnector;
+import ai.octryx.capisco.moduleapi.telemetry.TelemetryReader;
 
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
@@ -27,9 +29,9 @@ import java.util.regex.Pattern;
 /**
  * A PromQL store as a read-only connector with the pinned operations {@code instant}, {@code table} and {@code range},
  * tenant-filtered by {@link PromqlTenantRewriter} and limited to allowed metrics, labels and sizes. The settings and
- * the tenant rules are documented in the README of this repository.
+ * the tenant rules are documented in the README of this repository. Its targets also feed the metric widgets.
  */
-public class PrometheusConnector implements Connector {
+public class PrometheusConnector implements Connector, TelemetryConnector {
 
     /**
      * The label names that may leave the connector unless {@code app.connectors.prometheus.labels} names others, in the
@@ -82,6 +84,8 @@ public class PrometheusConnector implements Connector {
     private final Map<String, Cached> cache = new ConcurrentHashMap<>();
     private final List<String> labels;
     private final String tenantLabel;
+    /** The label that names the service of a series in the metric widgets (setting {@code service-label}). */
+    private String serviceLabel = "service";
 
     static List<String> labels(List<String> configured) {
         return labels(configured, DEFAULT_TENANT_LABEL);
@@ -124,6 +128,23 @@ public class PrometheusConnector implements Connector {
                 host.settingList(ID + ".tenant-metrics").orElse(DEFAULT_TENANT_METRICS),
                 host.settingList(ID + ".labels").orElse(DEFAULT_LABELS),
                 host.setting(ID + ".tenant-label").map(String::trim).orElse(DEFAULT_TENANT_LABEL));
+        this.serviceLabel = host.setting(ID + ".service-label").map(String::trim).orElse("service");
+    }
+
+    @Override
+    public TelemetryReader telemetry(ConnectorTarget target) {
+        return new PrometheusTelemetry(this, target);
+    }
+
+    // what the metric reader shares with the operations: scope, labels, limits and the store's HTTP answers
+    Set<String> callerTenants() { return CallerTenants.of(scope); }
+    String tenantLabel() { return tenantLabel; }
+    String serviceLabel() { return labels.contains(serviceLabel) ? serviceLabel : null; }
+    int maxSeries() { return maxSeries; }
+    int maxPoints() { return maxPoints; }
+    int queryTimeoutS() { return queryTimeoutS; }
+    boolean allowedForTenant(String metric) {
+        return tenantMetrics.stream().anyMatch(m -> m.endsWith("*") ? metric.startsWith(m.substring(0, m.length() - 1)) : metric.equals(m));
     }
 
     static int intSetting(ConnectorHost host, String name, int fallback) {
@@ -305,8 +326,7 @@ public class PrometheusConnector implements Connector {
             throw new ConnectorException(ConnectorException.FORBIDDEN, "metricNotAllowed", "Not readable for tenants: " + e.getMessage());
         }
         for (String name : names) {
-            boolean ok = tenantMetrics.stream().anyMatch(m -> m.endsWith("*") ? name.startsWith(m.substring(0, m.length() - 1)) : name.equals(m));
-            if (!ok) throw new ConnectorException(ConnectorException.FORBIDDEN, "metricNotAllowed", "Metric " + name + " is not shown to tenants");
+            if (!allowedForTenant(name)) throw new ConnectorException(ConnectorException.FORBIDDEN, "metricNotAllowed", "Metric " + name + " is not shown to tenants");
         }
     }
 
@@ -390,7 +410,12 @@ public class PrometheusConnector implements Connector {
         return rows;
     }
 
-    private Json fetch(ConnectorTarget target, String path) {
+    Json fetch(ConnectorTarget target, String path) {
+        return fetch(target, path, true);
+    }
+
+    /** The answer's data; {@code result} false for the label APIs, whose data is a plain list. */
+    Json fetch(ConnectorTarget target, String path, boolean result) {
         ConnectorResponse response = target.send("GET", path, null);
         int s = response.status();
         Json root = null;
@@ -414,6 +439,10 @@ public class PrometheusConnector implements Connector {
             throw new ConnectorException(ConnectorException.BAD_GATEWAY, "unexpectedAnswer", "The store did not report success");
         }
         Json data = root.path("data");
+        if (!result) {
+            if (!data.isArray()) throw new ConnectorException(ConnectorException.BAD_GATEWAY, "unexpectedAnswer", "The answer has no list");
+            return data;
+        }
         if (!data.path("result").isArray() && !"scalar".equals(data.path("resultType").asText())) {
             throw new ConnectorException(ConnectorException.BAD_GATEWAY, "unexpectedAnswer", "The answer has no result");
         }
@@ -446,11 +475,11 @@ public class PrometheusConnector implements Connector {
         return row;
     }
 
-    private ConnectorException tooMany(int n) {
+    ConnectorException tooMany(int n) {
         return new ConnectorException(ConnectorException.BAD_REQUEST, "tooManySeries", "The query returns " + n + " series; at most " + maxSeries);
     }
 
-    private static String extra(String filter) {
+    static String extra(String filter) {
         return filter == null ? "" : "&extra_filters%5B%5D=" + enc("{" + filter + "}");
     }
 
@@ -458,7 +487,7 @@ public class PrometheusConnector implements Connector {
         return filter == null ? "" : " tenants=" + filter;
     }
 
-    private static String enc(String s) {
+    static String enc(String s) {
         return URLEncoder.encode(s, StandardCharsets.UTF_8);
     }
 }
