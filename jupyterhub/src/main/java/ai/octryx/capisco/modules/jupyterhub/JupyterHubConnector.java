@@ -19,14 +19,37 @@ public class JupyterHubConnector implements Connector {
     static final Pattern PROFILE = Pattern.compile("[a-z0-9][a-z0-9-]{0,39}");
 
     private final List<String> profiles;
+    private final OpenOwnNotebook open;
 
-    /** Settings below {@code app.connectors.jupyterhub.}: {@code profiles}, the profile slugs a start may name. */
+    /**
+     * Settings below {@code app.connectors.jupyterhub.}: {@code profiles} (the profile slugs a start may name),
+     * {@code public-path} (where the browser reaches the hub, default {@code /notebooks}), {@code open-profile}
+     * (default {@code standard}), {@code open-wait-seconds} (default 90).
+     */
     public JupyterHubConnector(ConnectorHost host) {
-        this(host.settingList(ID + ".profiles").orElse(List.of()));
+        this(host.settingList(ID + ".profiles").orElse(List.of()), host.setting(ID + ".public-path").orElse("/notebooks"),
+                host.setting(ID + ".open-profile").orElse("standard"), number(host.setting(ID + ".open-wait-seconds").orElse("90"), 90));
     }
 
     JupyterHubConnector(List<String> profiles) {
+        this(profiles, "/notebooks", "standard", 90);
+    }
+
+    JupyterHubConnector(List<String> profiles, String publicPath, String openProfile, int waitSeconds) {
         this.profiles = profiles.stream().map(String::trim).filter(p -> PROFILE.matcher(p).matches()).toList();
+        if (!publicPath.isEmpty() && !publicPath.matches("/[A-Za-z0-9/_-]*")) {
+            throw new IllegalStateException("app.connectors.jupyterhub.public-path must be a path like /notebooks");
+        }
+        this.open = new OpenOwnNotebook(publicPath, PROFILE.matcher(openProfile).matches() ? openProfile : "standard", this.profiles,
+                Math.max(10, Math.min(waitSeconds, 300)));
+    }
+
+    private static int number(String text, int fallback) {
+        try {
+            return Integer.parseInt(text.trim());
+        } catch (NumberFormatException e) {
+            return fallback;
+        }
     }
 
     @Override public String id() { return ID; }
@@ -41,12 +64,13 @@ public class JupyterHubConnector implements Connector {
     public List<FixedOperation> fixedOperations() {
         return List.of(new FixedOperation("servers", OperationKind.READ, "Notebook servers"),
                 new FixedOperation("start", OperationKind.WRITE, "Start a notebook server"),
-                new FixedOperation("stop", OperationKind.WRITE, "Stop a notebook server"));
+                new FixedOperation("stop", OperationKind.WRITE, "Stop a notebook server"),
+                new FixedOperation("open", OperationKind.WRITE, "Open my notebook (inside Capisco)"));
     }
 
     @Override
     public List<ConnectorOperation> operations(ConnectorTarget target) {
-        return List.of(new Servers(), new Start(), new Stop());
+        return List.of(new Servers(), new Start(), new Stop(), open);
     }
 
     /** One call to the hub API; answers the parsed body, or null for 404 when {@code missingOk}. */

@@ -69,4 +69,34 @@ class JupyterHubConnectorTest extends StandIn {
         var denied = assertThrows(ConnectorException.class, () -> op("servers").read(new ConnectorCall(target(), Map.of(), 10)));
         assertEquals("upstreamDenied", denied.code());
     }
+
+    @Test
+    void openGivesTheCallerTheirOwnLabWithATokenForOnlyTheirServer() {
+        answer("GET /hub/api/users/ana", 200, "{\"name\":\"ana\",\"servers\":{\"\":{\"ready\":true}}}");
+        answer("POST /hub/api/users/ana/tokens", 201, "{\"token\":\"t0k3n\"}");
+        var out = op("open").write(new ConnectorCall(target(), Map.of(), 1, false, "ana"));
+        assertEquals("/notebooks/hub/capisco-login?ticket=t0k3n", out.get("url"));
+        assertTrue(bodies.get(1).contains("\"scopes\":[\"access:servers!server=ana/\"]"), bodies.get(1));
+        assertTrue(bodies.get(1).contains("\"expires_in\":120"), bodies.get(1));
+        assertTrue(bodies.get(1).contains("\"note\":\"capisco-login\""), bodies.get(1));
+    }
+
+    @Test
+    void openStartsAStoppedServerWithTheChosenProfileAndWaitsForIt() {
+        var hub = new JupyterHubConnector(List.of("standard", "large"), "/notebooks", "standard", 10);
+        var open = hub.operations(target()).stream().filter(o -> o.id().equals("open")).findFirst().orElseThrow();
+        answers("GET /hub/api/users/bo", "{\"name\":\"bo\",\"servers\":{}}", "{\"name\":\"bo\",\"servers\":{\"\":{\"ready\":true}}}");
+        answer("POST /hub/api/users/bo/server", 202, "");
+        answer("POST /hub/api/users/bo/tokens", 201, "{\"token\":\"x\"}");
+        var out = open.write(new ConnectorCall(target(), Map.of("profile", "large"), 1, false, "bo"));
+        assertEquals("/notebooks/hub/capisco-login?ticket=x", out.get("url"));
+        assertEquals("{\"profile\":\"large\"}", bodies.get(requests.indexOf("POST /hub/api/users/bo/server")));
+    }
+
+    @Test
+    void openWithoutASignedInUserIsRefusedBeforeTheHubIsAsked() {
+        var refused = assertThrows(ConnectorException.class, () -> op("open").write(new ConnectorCall(target(), Map.of("user", "ana"), 1)));
+        assertEquals("noUser", refused.code());
+        assertTrue(requests.isEmpty());
+    }
 }

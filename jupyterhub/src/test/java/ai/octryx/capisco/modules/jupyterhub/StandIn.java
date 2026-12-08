@@ -43,8 +43,15 @@ abstract class StandIn {
         server.stop(0);
     }
 
+    final Map<String, java.util.Deque<String>> sequences = new ConcurrentHashMap<>();
+
     void answer(String request, int status, String body) {
         answers.put(request, new Answer(status, body));
+    }
+
+    /** 200 answers given in this order, the last one repeated. */
+    void answers(String request, String... bodies) {
+        sequences.put(request, new java.util.ArrayDeque<>(List.of(bodies)));
     }
 
     private void handle(HttpExchange ex) throws java.io.IOException {
@@ -52,7 +59,9 @@ abstract class StandIn {
         String key = ex.getRequestMethod() + " " + ex.getRequestURI().getRawPath() + (raw == null ? "" : "?" + raw);
         requests.add(key);
         bodies.add(new String(ex.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
-        Answer a = answers.getOrDefault(key, new Answer(404, "{\"message\":\"Not found\"}"));
+        var seq = sequences.get(key);
+        Answer a = seq != null ? new Answer(200, seq.size() > 1 ? seq.poll() : seq.peek())
+                : answers.getOrDefault(key, new Answer(404, "{\"message\":\"Not found\"}"));
         byte[] body = a.body().getBytes(StandardCharsets.UTF_8);
         ex.getResponseHeaders().add("Content-Type", "application/json");
         ex.sendResponseHeaders(a.status(), body.length == 0 ? -1 : body.length);
