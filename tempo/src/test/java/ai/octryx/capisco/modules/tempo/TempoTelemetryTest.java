@@ -86,6 +86,14 @@ class TempoTelemetryTest extends StandInTempo {
     }
 
     @Test
+    void idsComeBackWithTheirLeadingZerosWhateverTheEncoding() {
+        assertEquals("000785dc603eda8e85a4048a56af39de", OtlpTrace.hex("785dc603eda8e85a4048a56af39de"));
+        assertEquals("00f067aa0ba902b7", OtlpTrace.hex("f067aa0ba902b7"));
+        assertEquals("f549ac95128711ec9e20a907ef4261b2", OtlpTrace.hex("9UmslRKHEeyeIKkH70Jhsg=="));
+        assertEquals("", OtlpTrace.hex("not an id!"));
+    }
+
+    @Test
     void orgIdModeSendsOrgIdsAndNoCondition() {
         answer = FOUND;
         scope = () -> Optional.of(Set.of("fernhill-eu", "fernhill-uk"));

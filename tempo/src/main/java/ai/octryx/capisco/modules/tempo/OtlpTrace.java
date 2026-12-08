@@ -61,10 +61,16 @@ final class OtlpTrace {
         return out;
     }
 
-    /** Hex ids stay; base64 ids (OTLP JSON) become hex; anything else is left out. */
+    /**
+     * Hex ids stay, padded with the leading zeros Tempo's search leaves out (16 or 32 digits); base64 ids (OTLP JSON)
+     * become hex; anything else is left out.
+     */
     static String hex(String id) {
         if (id == null || id.isEmpty()) return "";
-        if (id.matches("[0-9a-fA-F]+") && (id.length() == 16 || id.length() == 32)) return id.toLowerCase(Locale.ROOT);
+        if (id.matches("[0-9a-fA-F]{1,32}")) {
+            String lower = id.toLowerCase(Locale.ROOT);
+            return "0".repeat((lower.length() > 16 ? 32 : 16) - lower.length()) + lower;
+        }
         try {
             byte[] bytes = Base64.getDecoder().decode(id);
             var sb = new StringBuilder();

@@ -52,7 +52,7 @@ class SearchTelemetryTest extends StandInSearch {
         assertEquals(1, page.rows().size(), "the other tenant's hit is dropped");
         LogLine line = page.rows().get(0);
         assertEquals(List.of("ERROR", "payment", "abc", "payment-1", "ORD-1"),
-                List.of(line.severity(), line.service(), line.traceId(), line.resource().get("host.name"), line.attributes().get("labels.order_id")));
+                List.of(line.severity(), line.service(), line.traceId(), line.resource().get("host.name"), line.attributes().get("order_id")));
     }
 
     @Test

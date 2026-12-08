@@ -131,8 +131,12 @@ final class SearchTelemetry implements TelemetryReader {
             Map<String, String> attrs = new TreeMap<>(), resource = new TreeMap<>();
             String host = value(src, f.host());
             if (!host.isEmpty()) resource.put("host.name", host);
-            flatten(src, "", attrs);
-            for (String known : List.of(f.time(), f.body(), f.severity(), f.service(), f.host(), f.traceId(), f.spanId(), f.tenant())) attrs.remove(known);
+            Map<String, String> all = new TreeMap<>();
+            flatten(src, "", all);
+            for (String known : List.of(f.time(), f.body(), f.severity(), f.service(), f.host(), f.traceId(), f.spanId(), f.tenant())) all.remove(known);
+            // attributes under the configured prefix keep their own name, so attr.<key> finds them again
+            all.forEach((k, v) -> attrs.put(!f.attributePrefix().isEmpty() && k.startsWith(f.attributePrefix())
+                    ? k.substring(f.attributePrefix().length()) : k, v));
             out.add(new LogLine(time(value(src, f.time())), value(src, f.severity()), value(src, f.service()), value(src, f.body()),
                     value(src, f.traceId()), value(src, f.spanId()), attrs, resource));
         }
