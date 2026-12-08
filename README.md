@@ -13,8 +13,11 @@ on its class path and registers what it contributes.
 | `loki/` | `capisco-connector-loki-<version>.jar` | Connector type `loki`: Loki over its HTTP API as a source of the log widgets (lines, facets, volume, context), tenant-separated by a stream label or by org ids; operation `labels` |
 | `tempo/` | `capisco-connector-tempo-<version>.jar` | Connector type `tempo`: Tempo over its HTTP API as a source of the trace widgets (TraceQL search, one trace), tenant-separated by a resource attribute or by org ids; operation `services` |
 | `search/` | `capisco-connector-search-<version>.jar` | Connector type `search`: Elasticsearch or OpenSearch over the search API as a source of the log widgets, with a tenant filter in every search; operation `indices` |
-| `jupyterhub/` | `capisco-connector-jupyterhub-<version>.jar` | Connector type `jupyterhub`: notebook servers over the hub API with a service token; operations `servers` (state, profile, pod, activity), `start` (with a profile; creates the hub user) and `stop` |
-| `airflow/` | `capisco-connector-airflow-<version>.jar` | Connector type `airflow`: Apache Airflow 3 over the REST API v2 with a bearer token; operations `dags`, `runs`, `tasks` (with the worker pod) and `trigger` (with a JSON configuration) |
+| `jupyterhub/` | `capisco-connector-jupyterhub-<version>.jar` | Connector type `jupyterhub`: notebook servers over the hub API with a service token; operations `servers` (state, profile, pod, activity), `mine` (the caller's server), `start` (with a profile; creates the hub user), `stop` and `open` (starts the caller's server with a profile - restarting it when the profile differs - and answers a one-time sign-in address for embedding JupyterLab) |
+| `airflow/` | `capisco-connector-airflow-<version>.jar` | Connector type `airflow`: Apache Airflow 3 over the REST API v2 with a bearer token; operations `dags`, `runs`, `tasks` (with the worker pod), `dag-details`, `dag-source`, `import-errors`, `health` (runs, failures and failing-since per pipeline), `trigger` (with a JSON configuration) and `set-active` |
+| `mlflow/` | `capisco-connector-mlflow-<version>.jar` | Connector type `mlflow`: experiments, runs (metrics, parameters, metric history, artifacts), registered models and versions with the metrics of their run and a release record, `promote` (move an alias) and `set-tags` |
+| `iceberg/` | `capisco-connector-iceberg-<version>.jar` | Connector type `iceberg`: an Iceberg REST catalog as a data catalog - tables with description, owner, layer, personal data, quality checks and freshness (table properties), columns, snapshots, and `describe` |
+| `kubernetes/` | `capisco-connector-kubernetes-<version>.jar` | Connector type `kubernetes`, read only: nodes (pool, instance, requested against allocatable CPU and memory) and node pools with the limits of Karpenter NodePools |
 | `mail/` | `capisco-mail-<version>.jar` | Mail: IMAP mailboxes (TLS, password or OAuth 2.0 for Microsoft 365 and Google), threading into conversations with a review queue, SMTP profiles, identities and signatures, the trigger "Mail received" and the node "Send mail". See [mail/README.md](mail/README.md) |
 
 ## Status: v0.0.5 (builds against Capisco v0.0.6, Java 25)
@@ -146,8 +149,10 @@ Facets and the volume chart use terms and date histogram aggregations, so facet 
 
 ## Platform services
 
-The connectors `jupyterhub` and `airflow` are what the [Capisco data platform](https://github.com/octryx-ai/capisco-dataplatform)
-wires up: Capisco starts notebooks and pipeline runs, and the log widgets show the pods they run in.
+The connectors `jupyterhub`, `airflow`, `mlflow`, `iceberg` and `kubernetes` are what the
+[Capisco data platform](https://github.com/octryx-ai/capisco-dataplatform) wires up: Capisco embeds JupyterLab, starts
+pipeline runs, trains and releases models, describes tables and shows the cluster's capacity, and the log widgets show
+the pods they run in.
 
 ### Settings of the JupyterHub connector
 
@@ -155,7 +160,9 @@ Below `app.connectors.jupyterhub.`:
 
 | Setting | Default | Meaning |
 | --- | --- | --- |
-| `profiles` | none (any slug) | the profile slugs `start` accepts, e.g. `small,large,gpu`; shown as choices |
+| `profiles` | none (any slug) | the profile slugs `start` and `open` accept, e.g. `small,large,gpu`; shown as choices |
+| `public-path` | `/hub` path of the base address | where the browser reaches the hub (the same address as Capisco, so JupyterLab can be embedded) |
+| `open-profile` | first profile | the profile `open` starts when none is chosen |
 
 The target's base address is the hub (`http://hub:8081`), the login a token of a hub service with the scopes
 `admin:users`, `admin:servers`, `admin:server_state`, `list:users`, `read:users` and `read:servers`
@@ -166,6 +173,18 @@ The target's base address is the hub (`http://hub:8081`), the login a token of a
 None. The target's base address is the API server (`http://airflow-api-server:8080`), the login a bearer token
 from `POST /auth/token` in a file (`BEARER_FILE`) that a job refreshes before it expires; the connector reads the
 file on every call. `trigger` sends `logical_date: null`, so a run starts now; `conf` must be a JSON object.
+
+### Settings of the MLflow, Iceberg and Kubernetes connectors
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `mlflow.primary-metric` | `auc` | the metric shown as its own column of runs and versions |
+| `mlflow.base-path` | empty | when MLflow serves below a prefix (`--static-prefix`) |
+| `iceberg.warehouse` | `lakehouse` | the warehouse of the REST catalog to read |
+| `kubernetes.pool-label` | `capisco.octryx.ai/pool` | the node label naming a node's pool; nodes without it count as `system` |
+
+The Kubernetes connector reaches the API server (`https://kubernetes.default.svc`) with the pod's service account token
+(`BEARER_FILE`); the account needs `get`/`list` on nodes and pods, and on `karpenter.sh` nodepools when Karpenter runs.
 
 ## Write a module
 
