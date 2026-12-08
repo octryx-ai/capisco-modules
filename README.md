@@ -9,7 +9,10 @@ on its class path and registers what it contributes.
 
 | Module | Jar | What it adds |
 | --- | --- | --- |
-| `prometheus/` | `capisco-connector-prometheus-<version>.jar` | Connector type `prometheus`: PromQL stores (Prometheus and compatible) as a read-only data source with the operations `instant`, `table` and `range`, tenant-filtered on every call |
+| `prometheus/` | `capisco-connector-prometheus-<version>.jar` | Connector type `prometheus`: PromQL stores (Prometheus and compatible) as a read-only data source with the operations `instant`, `table` and `range`, tenant-filtered on every call, and as a source of the time series widgets |
+| `loki/` | `capisco-connector-loki-<version>.jar` | Connector type `loki`: Loki over its HTTP API as a source of the log widgets (lines, facets, volume, context), tenant-separated by a stream label or by org ids; operation `labels` |
+| `tempo/` | `capisco-connector-tempo-<version>.jar` | Connector type `tempo`: Tempo over its HTTP API as a source of the trace widgets (TraceQL search, one trace), tenant-separated by a resource attribute or by org ids; operation `services` |
+| `search/` | `capisco-connector-search-<version>.jar` | Connector type `search`: Elasticsearch or OpenSearch over the search API as a source of the log widgets, with a tenant filter in every search; operation `indices` |
 | `mail/` | `capisco-mail-<version>.jar` | Mail: IMAP mailboxes (TLS, password or OAuth 2.0 for Microsoft 365 and Google), threading into conversations with a review queue, SMTP profiles, identities and signatures, the trigger "Mail received" and the node "Send mail". See [mail/README.md](mail/README.md) |
 
 ## Status: v0.0.4 (builds against Capisco v0.0.5, Java 25)
@@ -57,7 +60,7 @@ The API version for `mavenLocal`/`repository` is `capiscoApiVersion` in `gradle.
      `PropertiesLauncher`); in a container image, copy it to that folder.
 3. Start Capisco. The log says `Connector type 'prometheus' registered by module provider ...`.
 4. Under **Administration → Integrations**, create a service connection to the store and register a connector of
-   type `prometheus` on it; switch on the operations you need. Pages then bind them as data providers
+   type `prometheus` (or `loki`, `tempo`, `search`) on it; switch on the operations you need. Pages then bind them as data providers
    `connector.<name>.<instant|table|range>`.
 
 A module that fails to load is logged and left out; it never stops Capisco.
@@ -85,6 +88,59 @@ unknown syntax) is refused for such users (`notTenantSafe`), as is a user withou
 (unrestricted) and Capisco's own scheduled reads are sent unchanged. The same matcher also goes out as
 `extra_filters[]` for stores and proxies that honour it (VictoriaMetrics, label proxies); it is not relied on. The
 series must carry the tenant's data id in the tenant label.
+
+As a source of the time series widgets (`connector:<name>` in a `telemetry.metrics` page query) the connector writes
+the PromQL itself: `<avg|sum|min|max> by (service, ...) (<metric>{filters})`, or `sum by (...) (rate(...))` for the
+aggregation `rate`, with the same tenant matcher and metric list. `service-label` (default `service`) names the label
+that holds the service; it must be one of `labels`. Filters work only on `labels`, never on the tenant label.
+
+## Telemetry sources
+
+The modules `loki`, `tempo` and `search` feed Capisco's log and trace widgets (see the core's
+[docs/telemetry.md](https://github.com/octryx-ai/capisco/blob/main/docs/telemetry.md)). Register a target of the
+type on a service connection, then name it in a page query as `connector:<name>`. They read only over the store's
+HTTP API (Loki and Tempo are AGPL; nothing of them is linked or shipped). The query is always written by the
+connector from the widget's filters, with quoted values and checked names; readers never send LogQL, TraceQL or
+query DSL themselves. A user without a tenant reads nothing.
+
+### Settings of the Loki connector
+
+Below `app.connectors.loki.`:
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `tenant-mode` | `label` | `label`: every stream selector gets the tenant label; `org-id`: the tenants go as `X-Scope-OrgID` (`a\|b` for several, Loki's multi-tenant queries must be on) |
+| `tenant-label` | `tenant` | stream label with the tenant's data id (mode `label`); streams of other tenants in an answer are dropped |
+| `org-ids` | none | mode `org-id`: the org ids an unrestricted reader (administrator) sees; empty = such readers are refused |
+| `service-label`, `severity-label`, `host-label` | `service_name`, `detected_level`, `host` | labels of the widget fields service, severity and host |
+| `stream-labels` | `service_name, detected_level, host, namespace, job` | labels that go into the stream selector; other fields filter after it (`\| label="value"`, also structured metadata) |
+
+### Settings of the Tempo connector
+
+Below `app.connectors.tempo.`:
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `tenant-mode` | `attribute` | `attribute`: every TraceQL search gets `resource.<attribute> = "<tenant>"`, and a fetched trace is shown only when all its spans name a visible tenant; `org-id`: `X-Scope-OrgID` as for Loki |
+| `tenant-attribute` | `tenant.id` | resource attribute with the tenant's data id |
+| `org-ids` | none | as for Loki |
+
+The trace list filters on the root span (`trace:rootService`, `trace:rootName`, `trace:duration`) and marks traces
+with an error span through a second search. Service edges and rates are not read from Tempo; take them from the
+service graph metrics of Tempo's metrics generator through the Prometheus connector, or from a ClickHouse dataset.
+
+### Settings of the search connector
+
+Below `app.connectors.search.` (Elasticsearch 7/8 and OpenSearch 1/2):
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `index` | `logs-*` | index pattern searched (letters, digits, `*`, `.`, `_`, `-`, `,`) |
+| `field.time`, `field.body`, `field.severity`, `field.service`, `field.host`, `field.trace-id`, `field.span-id` | `@timestamp`, `message`, `log.level`, `service.name`, `host.name`, `trace.id`, `span.id` | ECS field names; set them for another layout |
+| `field.tenant` | `tenant.id` | keyword field with the tenant's data id; every search gets a `terms` filter on it, and hits of other tenants are dropped |
+| `attribute-prefix`, `resource-prefix` | `labels.`, none | where `attr.<key>` and `resource.<key>` fields live |
+
+Facets and the volume chart use terms and date histogram aggregations, so facet fields must be keyword fields.
 
 ## Write a module
 
