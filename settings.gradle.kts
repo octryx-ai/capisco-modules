@@ -12,6 +12,8 @@ if (apiFrom == "composite") {
 
 include("prometheus")
 include("mail")
+include("loki")
+include("tempo")
 if (apiFrom == "composite") {
     include("integration")
 }
