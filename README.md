@@ -13,6 +13,8 @@ on its class path and registers what it contributes.
 | `loki/` | `capisco-connector-loki-<version>.jar` | Connector type `loki`: Loki over its HTTP API as a source of the log widgets (lines, facets, volume, context), tenant-separated by a stream label or by org ids; operation `labels` |
 | `tempo/` | `capisco-connector-tempo-<version>.jar` | Connector type `tempo`: Tempo over its HTTP API as a source of the trace widgets (TraceQL search, one trace), tenant-separated by a resource attribute or by org ids; operation `services` |
 | `search/` | `capisco-connector-search-<version>.jar` | Connector type `search`: Elasticsearch or OpenSearch over the search API as a source of the log widgets, with a tenant filter in every search; operation `indices` |
+| `jupyterhub/` | `capisco-connector-jupyterhub-<version>.jar` | Connector type `jupyterhub`: notebook servers over the hub API with a service token; operations `servers` (state, profile, pod, activity), `start` (with a profile; creates the hub user) and `stop` |
+| `airflow/` | `capisco-connector-airflow-<version>.jar` | Connector type `airflow`: Apache Airflow 3 over the REST API v2 with a bearer token; operations `dags`, `runs`, `tasks` (with the worker pod) and `trigger` (with a JSON configuration) |
 | `mail/` | `capisco-mail-<version>.jar` | Mail: IMAP mailboxes (TLS, password or OAuth 2.0 for Microsoft 365 and Google), threading into conversations with a review queue, SMTP profiles, identities and signatures, the trigger "Mail received" and the node "Send mail". See [mail/README.md](mail/README.md) |
 
 ## Status: v0.0.5 (builds against Capisco v0.0.6, Java 25)
@@ -141,6 +143,29 @@ Below `app.connectors.search.` (Elasticsearch 7/8 and OpenSearch 1/2):
 | `attribute-prefix`, `resource-prefix` | `labels.`, none | where `attr.<key>` and `resource.<key>` fields live |
 
 Facets and the volume chart use terms and date histogram aggregations, so facet fields must be keyword fields.
+
+## Platform services
+
+The connectors `jupyterhub` and `airflow` are what the [Capisco data platform](https://github.com/octryx-ai/capisco-dataplatform)
+wires up: Capisco starts notebooks and pipeline runs, and the log widgets show the pods they run in.
+
+### Settings of the JupyterHub connector
+
+Below `app.connectors.jupyterhub.`:
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `profiles` | none (any slug) | the profile slugs `start` accepts, e.g. `small,large,gpu`; shown as choices |
+
+The target's base address is the hub (`http://hub:8081`), the login a token of a hub service with the scopes
+`admin:users`, `admin:servers`, `admin:server_state`, `list:users`, `read:users` and `read:servers`
+(`admin:server_state` gives the pod name). Who may start or stop whose server is decided by the target's write roles.
+
+### Settings of the Airflow connector
+
+None. The target's base address is the API server (`http://airflow-api-server:8080`), the login a bearer token
+from `POST /auth/token` in a file (`BEARER_FILE`) that a job refreshes before it expires; the connector reads the
+file on every call. `trigger` sends `logical_date: null`, so a run starts now; `conf` must be a JSON object.
 
 ## Write a module
 

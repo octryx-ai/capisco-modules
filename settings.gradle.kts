@@ -15,6 +15,8 @@ include("mail")
 include("loki")
 include("tempo")
 include("search")
+include("jupyterhub")
+include("airflow")
 if (apiFrom == "composite") {
     include("integration")
 }
