@@ -213,7 +213,8 @@ public class AirflowConnector implements Connector {
 
         @Override
         public ConnectorRows read(ConnectorCall call) {
-            String run = call.params().getOrDefault("run", "").strip();
+            // a run id passed through a page link may arrive with its "+" (of "+00:00") decoded to a space
+            String run = call.params().getOrDefault("run", "").strip().replace(' ', '+');
             if (!RUN.matcher(run).matches()) throw ConnectorException.invalidParams("Not a run id: " + run);
             Json answer = call(call.target(), "GET", "/dags/" + enc(dag(call.params(), true)) + "/dagRuns/" + enc(run)
                     + "/taskInstances?limit=" + limit(call), null);

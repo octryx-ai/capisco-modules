@@ -55,6 +55,14 @@ class AirflowConnectorTest extends StandIn {
     }
 
     @Test
+    void aRunIdWhosePlusBecameASpaceStillFindsTheRun() {
+        answer("GET /api/v2/dags/d/dagRuns/manual__2026-12-08T15%3A39%3A16%2B00%3A00/taskInstances?limit=10", 200,
+                "{\"task_instances\":[],\"total_entries\":0}");
+        var rows = op("tasks").read(new ConnectorCall(target(), Map.of("dag", "d", "run", "manual__2026-12-08T15:39:16 00:00"), 10));
+        assertTrue(rows.rows().isEmpty());
+    }
+
+    @Test
     void triggerSendsConfAndNote() {
         answer("POST /api/v2/dags/lakehouse_demo/dagRuns", 200, "{\"dag_run_id\":\"manual__2\",\"state\":\"queued\"}");
         var out = op("trigger").write(new ConnectorCall(target(), Map.of("dag", "lakehouse_demo", "conf", "{\"rows\":\"100\"}", "note", "from Capisco"), 1));
