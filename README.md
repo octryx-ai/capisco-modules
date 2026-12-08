@@ -20,7 +20,7 @@ on its class path and registers what it contributes.
 | `kubernetes/` | `capisco-connector-kubernetes-<version>.jar` | Connector type `kubernetes`, read only: nodes (pool, instance, requested against allocatable CPU and memory) and node pools with the limits of Karpenter NodePools |
 | `mail/` | `capisco-mail-<version>.jar` | Mail: IMAP mailboxes (TLS, password or OAuth 2.0 for Microsoft 365 and Google), threading into conversations with a review queue, SMTP profiles, identities and signatures, the trigger "Mail received" and the node "Send mail". See [mail/README.md](mail/README.md) |
 
-## Status: v0.0.5 (builds against Capisco v0.0.6, Java 25)
+## Status: v0.0.6 (builds against Capisco v0.0.7, Java 25)
 
 Early and changing, like the core: expect breaking changes of the module API until it is published.
 

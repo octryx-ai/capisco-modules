@@ -1,7 +1,7 @@
 // Shared settings of all module projects.
 subprojects {
     group = "ai.octryx.capisco.modules"
-    version = "0.0.5"
+    version = "0.0.6"
 
     repositories {
         if (providers.gradleProperty("capisco.api").getOrElse("composite") == "mavenLocal") mavenLocal()
