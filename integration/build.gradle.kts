@@ -14,6 +14,9 @@ dependencies {
     // The module under test, exactly as shipped: its jar (with META-INF/services) on the class path.
     testRuntimeOnly(project(":prometheus"))
     testImplementation(project(":prometheus")) { because("the test names the module's provider class") }
+    testImplementation(project(":loki")) { because("the telemetry check names the modules' readers") }
+    testImplementation(project(":tempo"))
+    testImplementation(project(":search"))
     testRuntimeOnly(project(":mail"))
     testImplementation(project(":mail")) { because("the mail tests drive the module's adapter and node") }
     testImplementation("org.springframework:spring-test")

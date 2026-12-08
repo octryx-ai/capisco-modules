@@ -91,7 +91,7 @@ class CoreRegistersModuleConnectorsTest {
     @DisplayName("The core discovers the module jar's provider and registers the prometheus connector type")
     void registersTheConnectorType() {
         var registry = registry();
-        assertEquals(Set.of("prometheus", "rest"), registry.connectorIds());
+        assertEquals(Set.of("prometheus", "loki", "tempo", "search", "rest"), registry.connectorIds());
         var type = registry.catalogue().connectors().stream().filter(c -> c.id().equals("prometheus")).findFirst().orElseThrow();
         assertEquals("Prometheus (PromQL, read-only)", type.label());
         assertEquals(List.of("instant", "table", "range"), type.fixedOperations().stream().map(f -> f.id()).toList());
