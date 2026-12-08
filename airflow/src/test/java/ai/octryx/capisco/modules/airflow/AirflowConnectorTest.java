@@ -104,4 +104,20 @@ class AirflowConnectorTest extends StandIn {
         assertEquals(false, out.get("active"));
         assertEquals("{\"is_paused\":true}", bodies.get(0));
     }
+
+    @Test
+    void healthCountsRunsPerPipelineAndSinceWhenItFails() {
+        var rows = AirflowHealth.row("load", java.util.List.of(
+                ai.octryx.capisco.modules.airflow.Json.parse("{\"state\":\"failed\",\"start_date\":\"2026-12-08T10:00:00Z\"}"),
+                ai.octryx.capisco.modules.airflow.Json.parse("{\"state\":\"failed\",\"start_date\":\"2026-12-08T09:00:00Z\"}"),
+                ai.octryx.capisco.modules.airflow.Json.parse("{\"state\":\"success\",\"start_date\":\"2026-12-08T08:00:00Z\"}"),
+                ai.octryx.capisco.modules.airflow.Json.parse("{\"state\":\"failed\",\"start_date\":\"2026-12-08T07:00:00Z\"}")));
+        assertEquals(4.0, rows.get("runs"));
+        assertEquals(3.0, rows.get("failed"));
+        assertEquals(25.0, rows.get("successRate"));
+        assertEquals("failed", rows.get("lastState"));
+        assertEquals("2026-12-08T09:00:00Z", rows.get("failingSince"));
+        assertEquals("invalidParams", assertThrows(ai.octryx.capisco.moduleapi.connector.ConnectorException.class,
+                () -> op("health").read(new ConnectorCall(target(), Map.of("hours", "9999"), 10))).code());
+    }
 }

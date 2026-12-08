@@ -37,13 +37,15 @@ public class AirflowConnector implements Connector {
                 new FixedOperation("dag-details", OperationKind.READ, "Details of a pipeline"),
                 new FixedOperation("dag-source", OperationKind.READ, "Source code of a pipeline"),
                 new FixedOperation("import-errors", OperationKind.READ, "Pipelines that failed to load"),
-                new FixedOperation("set-active", OperationKind.WRITE, "Switch a pipeline on or off"));
+                new FixedOperation("set-active", OperationKind.WRITE, "Switch a pipeline on or off"),
+                new FixedOperation("health", OperationKind.READ, "How the pipelines did lately"));
     }
 
     @Override
     public List<ConnectorOperation> operations(ConnectorTarget target) {
         var ops = new ArrayList<ConnectorOperation>(List.of(new Dags(), new Runs(), new Tasks(), new Trigger()));
         ops.addAll(AirflowDagOps.operations());
+        ops.add(new AirflowHealth());
         return ops;
     }
 

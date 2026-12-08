@@ -23,7 +23,8 @@ class IcebergConnectorTest extends StandIn {
                {"snapshot-id":2,"timestamp-ms":1765180800000,"summary":{"operation":"append","added-records":"50","total-records":"150",
                 "total-files-size":"4096","total-data-files":"2"}}],
              "properties":{"comment":"Orders of the shop","owner":"sales","capisco.layer":"clean","capisco.pii-columns":"email",
-               "capisco.checks":"[{\\"name\\":\\"ids\\",\\"sql\\":\\"countIf(order_id IS NULL) = 0\\"}]"}}}""";
+               "capisco.checks":"[{\\"name\\":\\"ids\\",\\"sql\\":\\"countIf(order_id IS NULL) = 0\\"}]",
+               "capisco.freshness-hours":"24"}}}""";
 
     @BeforeEach
     void catalogConfig() {
@@ -47,6 +48,8 @@ class IcebergConnectorTest extends StandIn {
         assertEquals(150.0, row.get("rows"));
         assertEquals(1.0, row.get("checks"));
         assertEquals(2.0, row.get("snapshots"));
+        assertEquals(24.0, row.get("expectedHours"));
+        assertEquals("late", row.get("freshness"));  // last change long ago in the fixture
     }
 
     @Test
@@ -75,6 +78,10 @@ class IcebergConnectorTest extends StandIn {
                 new ConnectorCall(target(), Map.of("table", "demo.orders", "checks", "[{\"name\":\"x\",\"sql\":\"1; DROP\"}]"), 1))).code());
         assertEquals("invalidParams", assertThrows(ConnectorException.class, () -> op("describe").write(
                 new ConnectorCall(target(), Map.of("table", "demo.orders", "layer", "gold"), 1))).code());
+        assertEquals("invalidParams", assertThrows(ConnectorException.class, () -> op("describe").write(
+                new ConnectorCall(target(), Map.of("table", "demo.orders", "checks", "[{\"name\":\"n\",\"sql\":\"1\",\"measure\":\"count()\"}]"), 1))).code());
+        op("describe").write(new ConnectorCall(target(), Map.of("table", "demo.orders", "freshnessHours", "6",
+                "checks", "[{\"name\":\"rows\",\"measure\":\"count()\",\"min\":1,\"severity\":\"warning\"}]"), 1));
         assertThrows(ConnectorException.class, () -> op("columns").read(new ConnectorCall(target(), Map.of("table", "../x"), 1)));
     }
 }

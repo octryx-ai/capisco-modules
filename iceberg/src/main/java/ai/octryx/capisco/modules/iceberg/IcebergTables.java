@@ -20,11 +20,14 @@ final class IcebergTables {
             c("files", ColumnType.number, "Files"), c("columns", ColumnType.number, "Columns"),
             c("snapshots", ColumnType.number, "Snapshots"), c("checks", ColumnType.number, "Quality checks"),
             c("checksJson", ColumnType.string, "Quality checks (JSON)"), c("updated", ColumnType.timestamp, "Last change"),
-            c("location", ColumnType.string, "Location"), c("format", ColumnType.number, "Format version"));
+            c("location", ColumnType.string, "Location"), c("format", ColumnType.number, "Format version"),
+            c("expectedHours", ColumnType.number, "Expected every (hours)"), c("freshness", ColumnType.string, "Freshness"),
+            c("ageHours", ColumnType.number, "Hours since last change"));
 
     static List<ConnectorOperation> operations(IcebergConnector m) {
         return List.of(
-                read("tables", "Tables of the catalog", List.of(p("namespace", false, "Only this namespace", 120)), TABLE_COLUMNS,
+                read("tables", "Tables of the catalog", List.of(p("namespace", false, "Only this namespace", 120),
+                        new ConnectorParam("freshness", false, "Only fresh or late ones", List.of("fresh", "late"), 5)), TABLE_COLUMNS,
                         call -> tables(m, call)),
                 read("table", "One table", List.of(p("table", true, "Table (namespace.table)", 250)), TABLE_COLUMNS,
                         call -> {
@@ -98,6 +101,13 @@ final class IcebergTables {
         row.put("updated", time(meta.path("last-updated-ms")));
         row.put("location", meta.path("location").asText(""));
         row.put("format", number(meta.path("format-version")));
+        // freshness: the last change against the interval the owner expects (property capisco.freshness-hours)
+        Double expected = number(props.getOrDefault(FRESHNESS, "").strip());
+        double last = meta.path("last-updated-ms").asDouble(0);
+        Double age = last <= 0 ? null : Math.round((System.currentTimeMillis() - last) / 36_000.0) / 100.0;
+        row.put("expectedHours", expected);
+        row.put("ageHours", age);
+        row.put("freshness", expected == null || age == null ? "" : age <= expected ? "fresh" : "late");
         return row;
     }
 
@@ -119,6 +129,8 @@ final class IcebergTables {
                 if (rows.size() > call.limit()) return IcebergConnector.rows(rows, call.limit(), "Tables of the Iceberg catalog");
             }
         }
+        String freshness = call.params().getOrDefault("freshness", "");
+        if (!freshness.isEmpty()) rows.removeIf(r -> !freshness.equals(r.get("freshness")));
         rows.sort(Comparator.comparing(r -> String.valueOf(r.get("table"))));
         return IcebergConnector.rows(rows, call.limit(), "Tables of the Iceberg catalog");
     }
@@ -184,7 +196,8 @@ final class IcebergTables {
             return List.of(p("table", true, "Table (namespace.table)", 250), p("description", false, "Description", 2000),
                     p("owner", false, "Owner", 200), new ConnectorParam("layer", false, "Layer", List.of("raw", "clean", "product"), 10),
                     p("piiColumns", false, "Columns with personal data (comma separated, - for none)", 2000),
-                    p("checks", false, "Quality checks (JSON array of {name, sql})", 8000));
+                    p("checks", false, "Quality checks (JSON array of {name, sql} or {name, measure, min, max})", 8000),
+                    p("freshnessHours", false, "Expected every (hours, - for none)", 8));
         }
 
         @Override
@@ -196,6 +209,11 @@ final class IcebergTables {
             put(updates, call, "layer", LAYER);
             put(updates, call, "piiColumns", PII);
             put(updates, call, "checks", CHECKS);
+            put(updates, call, "freshnessHours", FRESHNESS);
+            if (updates.containsKey(FRESHNESS) && !updates.get(FRESHNESS).isEmpty()
+                    && !updates.get(FRESHNESS).matches("[0-9]{1,5}(\\.[0-9]{1,2})?")) {
+                throw ConnectorException.invalidParams("Expected every: hours as a number");
+            }
             if (updates.containsKey(LAYER) && !Set.of("raw", "clean", "product", "").contains(updates.get(LAYER))) {
                 throw ConnectorException.invalidParams("The layer is raw, clean or product");
             }
@@ -222,10 +240,13 @@ final class IcebergTables {
             }
             if (!parsed.isArray()) throw ConnectorException.invalidParams("The checks are a JSON array");
             for (Json c : parsed) {
-                if (c.path("name").asText("").isBlank() || c.path("sql").asText("").isBlank()) {
-                    throw ConnectorException.invalidParams("Every check has a name and a sql condition");
+                String sql = c.path("sql").asText(""), measure = c.path("measure").asText("");
+                if (c.path("name").asText("").isBlank() || (sql.isBlank() == measure.isBlank())) {
+                    throw ConnectorException.invalidParams("Every check has a name and either a sql condition or a measure");
                 }
-                if (c.path("sql").asText("").contains(";")) throw ConnectorException.invalidParams("A check is one condition, without ;");
+                if ((sql + measure).contains(";")) throw ConnectorException.invalidParams("A check is one expression, without ;");
+                String severity = c.path("severity").asText("critical");
+                if (!Set.of("critical", "warning").contains(severity)) throw ConnectorException.invalidParams("Severity is critical or warning");
             }
         }
     }

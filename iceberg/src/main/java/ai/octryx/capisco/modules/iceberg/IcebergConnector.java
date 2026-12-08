@@ -21,7 +21,7 @@ public class IcebergConnector implements Connector {
     static final Pattern TABLE = Pattern.compile("[A-Za-z0-9_\\-]{1,120}\\.[A-Za-z0-9_\\-]{1,120}");
     /** The table properties this catalog reads and writes; {@code comment} and {@code owner} are Iceberg's own. */
     static final String DESCRIPTION = "comment", OWNER = "owner", LAYER = "capisco.layer", PII = "capisco.pii-columns",
-            CHECKS = "capisco.checks";
+            CHECKS = "capisco.checks", FRESHNESS = "capisco.freshness-hours";
 
     final String warehouse;
     private volatile String prefix;
@@ -97,7 +97,10 @@ public class IcebergConnector implements Connector {
     }
 
     static Double number(Json j) {
-        String t = j.asText("");
+        return number(j.asText(""));
+    }
+
+    static Double number(String t) {
         try {
             return t.isEmpty() ? null : Double.valueOf(t);
         } catch (NumberFormatException e) {

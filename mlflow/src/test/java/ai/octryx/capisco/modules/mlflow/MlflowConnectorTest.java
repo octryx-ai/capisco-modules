@@ -77,4 +77,19 @@ class MlflowConnectorTest extends StandIn {
         assertEquals("2", row.get("productionVersion"));
         assertEquals("3", row.get("latestVersion"));
     }
+
+    @Test
+    void theReleaseRecordIsWrittenAsVersionTagsAndReadBack() {
+        answer("POST /mlflow/api/2.0/mlflow/model-versions/set-tag", 200, "{}");
+        var out = op("set-tags").write(new ConnectorCall(target(), Map.of("model", "order-returns", "version", "3",
+                "tags", "{\"capisco.release.approved-by\":\"ana\",\"capisco.release.verification\":\"ok\"}"), 1));
+        assertEquals(2, out.get("tags"));
+        assertTrue(bodies.get(0).contains("\"key\":\"capisco.release.approved-by\""), bodies.get(0));
+        assertEquals("invalidParams", assertThrows(ConnectorException.class, () -> op("set-tags").write(new ConnectorCall(target(),
+                Map.of("model", "m", "version", "1", "tags", "{\"mlflow.user\":\"x\"}"), 1))).code());
+        answer("GET /mlflow/api/2.0/mlflow/registered-models/get?name=order-returns", 200, "{\"registered_model\":{}}");
+        answer("GET /mlflow/api/2.0/mlflow/model-versions/search?filter=name%3D%27order-returns%27&max_results=11&order_by=version_number%20DESC", 200,
+                "{\"model_versions\":[{\"version\":\"3\",\"run_id\":\"\",\"tags\":[{\"key\":\"capisco.release.approved-by\",\"value\":\"ana\"}]}]}");
+        assertEquals("ana", op("versions").read(new ConnectorCall(target(), Map.of("model", "order-returns"), 10)).rows().get(0).get("approvedBy"));
+    }
 }

@@ -19,6 +19,7 @@ include("jupyterhub")
 include("airflow")
 include("mlflow")
 include("iceberg")
+include("kubernetes")
 if (apiFrom == "composite") {
     include("integration")
 }
