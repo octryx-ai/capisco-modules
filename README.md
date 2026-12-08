@@ -12,7 +12,7 @@ on its class path and registers what it contributes.
 | `prometheus/` | `capisco-connector-prometheus-<version>.jar` | Connector type `prometheus`: PromQL stores (Prometheus and compatible) as a read-only data source with the operations `instant`, `table` and `range`, tenant-filtered on every call |
 | `mail/` | `capisco-mail-<version>.jar` | Mail: IMAP mailboxes (TLS, password or OAuth 2.0 for Microsoft 365 and Google), threading into conversations with a review queue, SMTP profiles, identities and signatures, the trigger "Mail received" and the node "Send mail". See [mail/README.md](mail/README.md) |
 
-## Status: v0.0.3 (builds against Capisco v0.0.4, Java 25)
+## Status: v0.0.4 (builds against Capisco v0.0.5, Java 25)
 
 Early and changing, like the core: expect breaking changes of the module API until it is published.
 
