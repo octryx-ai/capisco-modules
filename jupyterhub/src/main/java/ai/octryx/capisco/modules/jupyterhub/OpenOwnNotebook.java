@@ -50,9 +50,22 @@ final class OpenOwnNotebook implements ConnectorOperation {
         String path = "/users/" + JupyterHubConnector.enc(user);
         Json u = JupyterHubConnector.call(t, "GET", path, null, true);
         if (u == null) u = JupyterHubConnector.call(t, "POST", path, "{}", false);
-        String chosen = call.params().getOrDefault("profile", "").strip();
-        if (chosen.isEmpty()) chosen = profile;
+        String asked = call.params().getOrDefault("profile", "").strip();
+        String chosen = asked.isEmpty() ? profile : asked;
         if (!JupyterHubConnector.PROFILE.matcher(chosen).matches()) throw ConnectorException.invalidParams("Not a profile: " + chosen);
+        // a running server with another profile than the one asked for is restarted with it (the home folder stays)
+        if (ready(u) && !asked.isEmpty() && !asked.equals(runningProfile(u))) {
+            JupyterHubConnector.check(t.send("DELETE", "/hub/api" + path + "/server", null));
+            long until = System.currentTimeMillis() + waitSeconds * 1000L;
+            while (u.path("servers").keys().contains("")) {
+                if (System.currentTimeMillis() > until) {
+                    throw new ConnectorException(ConnectorException.SERVICE_UNAVAILABLE, "stopping",
+                            "Your notebook is still stopping - open it again in a moment");
+                }
+                sleep();
+                u = JupyterHubConnector.call(t, "GET", path, null, false);
+            }
+        }
         if (!ready(u)) {
             ConnectorResponse r = t.send("POST", "/hub/api" + path + "/server",
                     JsonOut.write(Map.of("profile", chosen)).getBytes(StandardCharsets.UTF_8));
@@ -73,6 +86,10 @@ final class OpenOwnNotebook implements ConnectorOperation {
         String value = token.path("token").asText("");
         if (value.isEmpty()) throw new ConnectorException(ConnectorException.BAD_GATEWAY, "unexpectedAnswer", "JupyterHub issued no ticket");
         return Map.of("url", publicPath + "/hub/capisco-login?ticket=" + value, "user", user);
+    }
+
+    static String runningProfile(Json user) {
+        return user.path("servers").path("").path("user_options").path("profile").asText("");
     }
 
     private static boolean ready(Json user) {

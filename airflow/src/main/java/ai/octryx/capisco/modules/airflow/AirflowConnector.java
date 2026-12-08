@@ -33,12 +33,18 @@ public class AirflowConnector implements Connector {
         return List.of(new FixedOperation("dags", OperationKind.READ, "Pipelines (DAGs)"),
                 new FixedOperation("runs", OperationKind.READ, "Runs"),
                 new FixedOperation("tasks", OperationKind.READ, "Tasks of a run"),
-                new FixedOperation("trigger", OperationKind.WRITE, "Start a run"));
+                new FixedOperation("trigger", OperationKind.WRITE, "Start a run"),
+                new FixedOperation("dag-details", OperationKind.READ, "Details of a pipeline"),
+                new FixedOperation("dag-source", OperationKind.READ, "Source code of a pipeline"),
+                new FixedOperation("import-errors", OperationKind.READ, "Pipelines that failed to load"),
+                new FixedOperation("set-active", OperationKind.WRITE, "Switch a pipeline on or off"));
     }
 
     @Override
     public List<ConnectorOperation> operations(ConnectorTarget target) {
-        return List.of(new Dags(), new Runs(), new Tasks(), new Trigger());
+        var ops = new ArrayList<ConnectorOperation>(List.of(new Dags(), new Runs(), new Tasks(), new Trigger()));
+        ops.addAll(AirflowDagOps.operations());
+        return ops;
     }
 
     static Json call(ConnectorTarget target, String method, String path, String body) {

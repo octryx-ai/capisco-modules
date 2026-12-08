@@ -99,4 +99,30 @@ class JupyterHubConnectorTest extends StandIn {
         assertEquals("noUser", refused.code());
         assertTrue(requests.isEmpty());
     }
+
+    @Test
+    void openWithAnotherProfileRestartsTheRunningServer() {
+        var hub = new JupyterHubConnector(List.of("standard", "large"), "/notebooks", "standard", 10);
+        var open = hub.operations(target()).stream().filter(o -> o.id().equals("open")).findFirst().orElseThrow();
+        answers("GET /hub/api/users/bo",
+                "{\"name\":\"bo\",\"servers\":{\"\":{\"ready\":true,\"user_options\":{\"profile\":\"standard\"}}}}",
+                "{\"name\":\"bo\",\"servers\":{}}",
+                "{\"name\":\"bo\",\"servers\":{\"\":{\"ready\":true,\"user_options\":{\"profile\":\"large\"}}}}");
+        answer("DELETE /hub/api/users/bo/server", 202, "");
+        answer("POST /hub/api/users/bo/server", 202, "");
+        answer("POST /hub/api/users/bo/tokens", 201, "{\"token\":\"x\"}");
+        open.write(new ConnectorCall(target(), Map.of("profile", "large"), 1, false, "bo"));
+        assertTrue(requests.contains("DELETE /hub/api/users/bo/server"), requests.toString());
+        assertEquals("{\"profile\":\"large\"}", bodies.get(requests.indexOf("POST /hub/api/users/bo/server")));
+    }
+
+    @Test
+    void myServerIsTheCallersOwn() {
+        answer("GET /hub/api/users/ana", 200, "{\"name\":\"ana\",\"servers\":{\"\":{\"ready\":true,\"user_options\":{\"profile\":\"large\"}}}}");
+        var row = op("mine").read(new ConnectorCall(target(), Map.of(), 1, false, "ana")).rows().get(0);
+        assertEquals("ready", row.get("status"));
+        assertEquals("large", row.get("profile"));
+        answer("GET /hub/api/users/neu", 404, "{}");
+        assertEquals("stopped", op("mine").read(new ConnectorCall(target(), Map.of(), 1, false, "neu")).rows().get(0).get("status"));
+    }
 }

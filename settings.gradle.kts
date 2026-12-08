@@ -17,6 +17,8 @@ include("tempo")
 include("search")
 include("jupyterhub")
 include("airflow")
+include("mlflow")
+include("iceberg")
 if (apiFrom == "composite") {
     include("integration")
 }

@@ -65,12 +65,13 @@ public class JupyterHubConnector implements Connector {
         return List.of(new FixedOperation("servers", OperationKind.READ, "Notebook servers"),
                 new FixedOperation("start", OperationKind.WRITE, "Start a notebook server"),
                 new FixedOperation("stop", OperationKind.WRITE, "Stop a notebook server"),
-                new FixedOperation("open", OperationKind.WRITE, "Open my notebook (inside Capisco)"));
+                new FixedOperation("open", OperationKind.WRITE, "Open my notebook (inside Capisco)"),
+                new FixedOperation("mine", OperationKind.READ, "My notebook server"));
     }
 
     @Override
     public List<ConnectorOperation> operations(ConnectorTarget target) {
-        return List.of(new Servers(), new Start(), new Stop(), open);
+        return List.of(new Servers(), new Start(), new Stop(), open, new MyServer());
     }
 
     /** One call to the hub API; answers the parsed body, or null for 404 when {@code missingOk}. */

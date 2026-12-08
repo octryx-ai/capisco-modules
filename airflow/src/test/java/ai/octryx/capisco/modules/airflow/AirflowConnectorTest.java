@@ -80,4 +80,28 @@ class AirflowConnectorTest extends StandIn {
         assertEquals("notFound", assertThrows(ConnectorException.class,
                 () -> op("tasks").read(new ConnectorCall(target(), Map.of("dag", "d", "run", "r"), 10))).code());
     }
+
+    @Test
+    void whereAPipelineComesFromAndWhatFailedToLoad() {
+        answer("GET /api/v2/dags/lakehouse_demo/details", 200, """
+                {"dag_id":"lakehouse_demo","relative_fileloc":"lakehouse_demo.py","owners":["airflow"],"is_paused":false,
+                 "timetable_description":"Never","last_parsed_time":"2026-12-08T10:00:00Z","bundle_name":"dags-folder",
+                 "params":{"rows":{"value":"5000"}}}""");
+        var d = op("dag-details").read(new ConnectorCall(target(), Map.of("dag", "lakehouse_demo"), 1)).rows().get(0);
+        assertEquals("lakehouse_demo.py", d.get("file"));
+        assertEquals(true, d.get("active"));
+        assertEquals("rows", d.get("params"));
+        answer("GET /api/v2/dagSources/lakehouse_demo", 200, "{\"content\":\"from airflow.sdk import dag\"}");
+        assertEquals("from airflow.sdk import dag", op("dag-source").read(new ConnectorCall(target(), Map.of("dag", "lakehouse_demo"), 1)).rows().get(0).get("code"));
+        answer("GET /api/v2/importErrors?limit=20", 200, "{\"import_errors\":[{\"filename\":\"broken.py\",\"timestamp\":\"2026-12-08T10:00:00Z\",\"stack_trace\":\"SyntaxError\"}],\"total_entries\":1}");
+        assertEquals("broken.py", op("import-errors").read(new ConnectorCall(target(), Map.of(), 20)).rows().get(0).get("file"));
+    }
+
+    @Test
+    void switchingAPipelineOffPausesIt() {
+        answer("PATCH /api/v2/dags/lakehouse_demo?update_mask=is_paused", 200, "{}");
+        var out = op("set-active").write(new ConnectorCall(target(), Map.of("dag", "lakehouse_demo", "active", "false"), 1));
+        assertEquals(false, out.get("active"));
+        assertEquals("{\"is_paused\":true}", bodies.get(0));
+    }
 }
