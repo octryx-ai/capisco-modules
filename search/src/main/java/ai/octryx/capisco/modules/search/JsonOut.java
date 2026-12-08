@@ -3,7 +3,7 @@ package ai.octryx.capisco.modules.search;
 import java.util.List;
 import java.util.Map;
 
-/** Writes request bodies: maps, lists, text, numbers and booleans as JSON, text always escaped. */
+/** Writes request bodies: maps, lists, text, numbers and booleans as JSON, text always escaped, keys in a fixed order. */
 final class JsonOut {
 
     private JsonOut() {}
@@ -19,7 +19,14 @@ final class JsonOut {
         else if (v instanceof Map<?, ?> m) {
             out.append('{');
             boolean first = true;
-            for (var e : m.entrySet()) {
+            // a map without an order of its own is written sorted, so the same request is always the same text
+            Map<?, ?> ordered = m;
+            if (!(m instanceof java.util.LinkedHashMap<?, ?>) && !(m instanceof java.util.SortedMap<?, ?>)) {
+                var sorted = new java.util.TreeMap<String, Object>();
+                m.forEach((k, x) -> sorted.put(String.valueOf(k), x));
+                ordered = sorted;
+            }
+            for (var e : ordered.entrySet()) {
                 if (!first) out.append(',');
                 first = false;
                 text(String.valueOf(e.getKey()), out);
