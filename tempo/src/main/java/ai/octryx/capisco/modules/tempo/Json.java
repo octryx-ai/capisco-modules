@@ -74,6 +74,7 @@ final class Json implements Iterable<Json> {
     }
 
     boolean isArray() { return kind == Kind.ARRAY; }
+    boolean isMissing() { return kind == Kind.MISSING; }
     boolean isNumber() { return kind == Kind.NUMBER; }
     boolean isNull() { return kind == Kind.NULL; }
 
