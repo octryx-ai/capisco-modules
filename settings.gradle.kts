@@ -11,6 +11,7 @@ if (apiFrom == "composite") {
 }
 
 include("prometheus")
+include("mail")
 if (apiFrom == "composite") {
     include("integration")
 }

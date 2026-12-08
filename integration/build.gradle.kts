@@ -1,5 +1,6 @@
 // Integration check (composite build only): the module jars on the class path of the real Capisco core.
-// The test drives the core's own connector discovery and registry - no Spring context, no database.
+// The connector test drives the core's discovery and registry without Spring; the mail tests run the core's
+// conversation, outbox, inbound and record services on an in-memory database against a local GreenMail server.
 plugins {
     java
 }
@@ -13,6 +14,12 @@ dependencies {
     // The module under test, exactly as shipped: its jar (with META-INF/services) on the class path.
     testRuntimeOnly(project(":prometheus"))
     testImplementation(project(":prometheus")) { because("the test names the module's provider class") }
+    testRuntimeOnly(project(":mail"))
+    testImplementation(project(":mail")) { because("the mail tests drive the module's adapter and node") }
+    testImplementation("org.springframework:spring-test")
+    testImplementation("com.h2database:h2")
+    // GreenMail (Apache 2.0): the local IMAP and SMTP server of the mail round trip.
+    testImplementation("com.icegreen:greenmail-junit5:2.1.17")
 
     testImplementation("org.junit.jupiter:junit-jupiter")
     testCompileOnly("org.apiguardian:apiguardian-api:1.1.2")
