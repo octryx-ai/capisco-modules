@@ -75,7 +75,11 @@ public class RuleManagerModule implements CapiscoModuleDescriptor {
                                 + "automatically when building a variable catalogue."));
     }
 
-    @Override
+    /**
+     * Module Spring context configuration classes (discovered by Capisco Core when module contexts are enabled).
+     * Intentionally omits {@code @Override} so the module compiles cleanly against both released and upcoming
+     * {@code capisco-module-api} versions.
+     */
     public List<String> getContextConfigurations() {
         return List.of(RuleManagerContext.class.getName());
     }

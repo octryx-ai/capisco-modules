@@ -164,7 +164,7 @@ class Scale500RulesTest {
 
         CanonicalAction block = new CanonicalAction(new VariableRef("ACTION", "OPTION", null),
                 new EntryValue(true, List.of(new EntryValue.Entry(null, "BLOCK"))));
-        String[] groups = {"Whitelists", "Onboarding", "Scam", "Threshold Tiers", "Temp Exceptions"};
+        String[] groups = {"Whitelists", "Tier A", "Tier B", "Threshold Tiers", "Temp Exceptions"};
 
         List<String> createdUuids = new ArrayList<>(500);
         for (int i = 1; i <= 500; i++) {
