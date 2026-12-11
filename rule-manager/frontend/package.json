@@ -1,0 +1,14 @@
+{
+  "name": "capisco-rule-manager-ui",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "build": "esbuild src/index.jsx --bundle \"--banner:js=var process=window.process||{env:{}};\" --jsx=transform --loader:.js=jsx --minify --define:process.env.NODE_ENV='\"production\"' --alias:react=./src/shims/react.js --alias:react-dom/client=./src/shims/react-dom-client.js --alias:react-dom=./src/shims/react-dom.js --alias:react-router-dom=./src/shims/react-router-dom.js --alias:react-i18next=./src/shims/react-i18next.js --outfile=../src/main/resources/META-INF/resources/module-ui/rule-manager/bundle.js"
+  },
+  "devDependencies": {
+    "esbuild": "^0.21.0"
+  },
+  "dependencies": {
+    "lucide-react": "^0.257.0"
+  }
+}
