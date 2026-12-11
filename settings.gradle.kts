@@ -20,6 +20,7 @@ include("airflow")
 include("mlflow")
 include("iceberg")
 include("kubernetes")
+include("rule-manager")
 if (apiFrom == "composite") {
     include("integration")
 }

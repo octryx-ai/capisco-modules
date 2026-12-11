@@ -19,6 +19,7 @@ on its class path and registers what it contributes.
 | `iceberg/` | `capisco-connector-iceberg-<version>.jar` | Connector type `iceberg`: an Iceberg REST catalog as a data catalog - tables with description, owner, layer, personal data, quality checks and freshness (table properties), columns, snapshots, and `describe` |
 | `kubernetes/` | `capisco-connector-kubernetes-<version>.jar` | Connector type `kubernetes`, read only: nodes (pool, instance, requested against allocatable CPU and memory) and node pools with the limits of Karpenter NodePools |
 | `mail/` | `capisco-mail-<version>.jar` | Mail: IMAP mailboxes (TLS, password or OAuth 2.0 for Microsoft 365 and Google), threading into conversations with a review queue, SMTP profiles, identities and signatures, the trigger "Mail received" and the node "Send mail". See [mail/README.md](mail/README.md) |
+| `rule-manager/` | `capisco-rule-manager-<version>.jar` | Generic Rule Management app and REST/runtime API: two-layer template catalogues with multi-tenant SQL discovery, tenant-scoped rule sets, drafts, four-eyes approvals, wildcard value lists (`EXACT` / `EXACT_IGNORE_CASE` / `WILDCARD`), single-record debugger, registered sample events, replay/telemetry, quality analysis, and runtime snapshots |
 
 ## Status: v0.0.6 (builds against Capisco v0.0.7, Java 25)
 
